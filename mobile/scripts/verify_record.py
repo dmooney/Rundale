@@ -66,6 +66,7 @@ def input_tree(rev: str = "HEAD") -> str:
         # checkout's HEAD nor its work tree, which plain `rm --cached` refuses.
         for removal in verify.attestation_removals():
             _git(*removal, env=env)
+        verify.normalize_test_code(ROOT, env)
         return _git("write-tree", env=env)
 
 
