@@ -204,7 +204,7 @@ the Mac gate does not run (`ATTESTATION_TEST_TARGET_PATHSPECS`; `limerick-persis
 also left out (`rust_test_code.py`, run on the temporary index after the path removals by
 both `verify_record.input_tree` and `VerificationRun._attestation_tree`): a file compiled only
 under `#[cfg(test)]` is dropped, and each own-line `#[cfg(test)] mod` block is cut from its
-file. A `#[path]` attribute or `include!` anywhere in a crate keeps its files in; an
+file; code after a cut block shifts line numbers, which only moves panic locations. A `#[path]` attribute or `include!` anywhere in a crate, and a file named by `include_str!("x.rs")`, keep their files in; an
 unparseable file, a gate other than exactly `#[cfg(test)]`, and a test module sharing a line
 with code all stay as inputs. A `#[cfg(test)]` item that is not a `mod` (a `fn`, `use` or
 `impl`) also stays in, as an edit to it counts as runtime. `release.py` stays in, since it writes Info.plist

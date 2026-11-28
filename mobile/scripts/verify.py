@@ -3943,7 +3943,7 @@ class VerificationRun:
                     return None
             try:
                 normalize_test_code(self.root, env)
-            except (OSError, subprocess.CalledProcessError, RuntimeError):
+            except (OSError, subprocess.CalledProcessError, RuntimeError, ValueError):
                 return None
             tree = self._execute(["git", "write-tree"], env=env)
         tree_id = tree.stdout.strip()
