@@ -95,7 +95,10 @@ lines is cut out of its file before the tree is taken (`rust_test_code.py`). The
 `limerick-persistence` and `limerick-mobile-ffi` crates, whose tests the Mac gate runs, keep all
 their test code as app inputs. Both sides of the comparison use the current definition (the
 last tag's tree is recomputed from its commit), so a change to the definition, including the
-one that introduced this rule, can cause one extra upload.
+one that introduced this rule, causes no extra upload. It does change every input tree, so
+`mobile-verify` passes recorded under the old definition no longer match: open PRs need a
+fresh run (or the hosted smoke gate), and the nightly gate runs the full gate once on `main`.
+Taking the tree now costs a few seconds (it parses the crates' Rust sources).
 Run workflow always uploads. A `just testflight-update` from a Mac writes no tag, so the next push that changes the app uploads an equivalent build once. To seed a baseline without an upload, tag the commit of a
 build you know is in Testing: `git tag testflight/<build> <sha> && git push origin testflight/<build>`.
 

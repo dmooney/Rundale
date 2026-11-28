@@ -386,6 +386,17 @@ class VerifyRecordTests(unittest.TestCase):
         (self.root / "docs" / "notes.md").write_text("uncommitted\n", encoding="utf-8")
         self.assertEqual(record_module.input_tree(pr_head), expected)
 
+    def test_the_run_and_the_record_agree_on_a_tree_with_test_code(self):
+        self._seed_crate(
+            "limerick-core", {"lib.rs": self.INLINE + "\n#[cfg(test)]\nmod t;\n", "t.rs": "// a\n"}
+        )
+        run = test_verify_module.VerificationRun(
+            self.root, command_runner=test_verify_module.GitBackedRunner()
+        )
+        self.assertEqual(run._attestation_tree(), record_module.input_tree())
+        self._write(self.CORE + "t.rs", "// b\n")  # uncommitted test-only edit
+        self.assertEqual(run._attestation_tree(), record_module.input_tree())
+
     def test_a_full_pass_is_stored_under_the_tree_record_reads(self):
         report = test_verify_module.VerificationRun(
             self.root, command_runner=test_verify_module.GitBackedRunner()

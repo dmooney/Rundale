@@ -168,6 +168,7 @@ tests that stay in every gate.
 - The recorded-pass input tree (`verify_record.py tree`) rewrites Rust blobs in its temporary
   index: files compiled only under `#[cfg(test)]` are dropped and own-line `#[cfg(test)] mod`
   blocks cut out (`mobile/scripts/rust_test_code.py`), except in `limerick-mobile-ffi` and
-  `limerick-persistence`. Any change to that definition, or to
-  `limerick/scripts/rust-test-only.py` which it loads, changes every tree and costs one extra
-  TestFlight upload. Doubt must resolve toward "app input".
+  `limerick-persistence`. A change to that definition, or to
+  `limerick/scripts/rust-test-only.py` which it loads, changes every tree: recorded passes go
+  stale (open PRs re-run the gate; the nightly gate runs once), while TestFlight is unaffected
+  because both sides of its comparison are recomputed. Doubt must resolve toward "app input".
