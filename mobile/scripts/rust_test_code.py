@@ -38,39 +38,41 @@ from __future__ import annotations
 
 import functools
 import importlib.util
+import posixpath
 import re
 import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from types import ModuleType
+from typing import Any
 
 CLASSIFIER = Path(__file__).resolve().parents[2] / "limerick" / "scripts" / "rust-test-only.py"
 CRATES_DIR = "limerick/crates"
 CRATE_FILE = re.compile(r"limerick/crates/([^/]+)/(src/.+\.rs|build\.rs)")
 ROOT_FILES = {"lib.rs", "main.rs", "build.rs"}
 # Text that can compile a Rust file under a name the parent-module search does
-# not see. Matched on the raw text (comments and strings included), so it only
-# ever errs toward keeping a file as an input.
-PATH_REDIRECT = re.compile(
-    r"\bpath\s*=|\binclude\s*!|\binclude_(?:str|bytes)\s*!\s*\(\s*\"[^\"]*\.rs\""
-)
+# not see: a `#[path = ".."]` (or `cfg_attr(.., path = "..")`) attribute or an
+# `include!`. Matched on the raw text (comments and strings included), so it
+# only ever errs toward keeping a file as an input.
+PATH_REDIRECT = re.compile(r"#\s*!?\s*\[[^\]]*\bpath\s*=|\binclude\s*!")
+# `include_str!("x.rs")` embeds a file's text in the build, so that file is an input.
+EMBEDDED_RUST = re.compile(r"\binclude_(?:str|bytes)\s*!\s*\(\s*\"([^\"]*\.rs)\"")
 MENTIONS_TEST_CFG = re.compile(r"cfg\s*\(\s*test\s*\)")
 REGULAR_MODES = {"100644", "100755"}
 
 
-def load_classifier() -> ModuleType:
+def load_classifier() -> Any:
     spec = importlib.util.spec_from_file_location("rust_test_only", CLASSIFIER)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {CLASSIFIER}")
-    module = importlib.util.module_from_spec(spec)
+    module: Any = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     # The classifier masks a file once per child that names it as a parent.
     module.mask = functools.cache(module.mask)
     return module
 
 
-def cut_test_modules(src: str, classifier: ModuleType) -> str:
+def cut_test_modules(src: str, classifier: Any) -> str:
     """`src` without its own-line `#[cfg(test)] mod` blocks, or `src` if unsure."""
 
     if not MENTIONS_TEST_CFG.search(src):
@@ -182,8 +184,15 @@ def normalize(
     for files in by_crate.values():
         source = {path: texts[oid] for path, (_mode, oid) in files.items()}
         redirected = any(PATH_REDIRECT.search(text) for text in source.values())
+        embedded = {
+            posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
+            for path, text in source.items()
+            for target in EMBEDDED_RUST.findall(text)
+        }
         for path, text in source.items():
             name = path.rsplit("/", 1)[-1]
+            if path in embedded:
+                continue
             if (
                 not redirected
                 and name not in ROOT_FILES
@@ -216,4 +225,3 @@ def normalize(
             lines.append(f"{blobs[path][0]} {oid}\t{path}")
     if lines:
         _git(root, env, "update-index", "--index-info", data=("\n".join(lines) + "\n").encode())
-

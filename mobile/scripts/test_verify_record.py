@@ -254,6 +254,119 @@ class VerifyRecordTests(unittest.TestCase):
             )
         )
 
+    def _write(self, path: str, text: str) -> None:
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def _tree_after(self, path: str, text: str) -> str:
+        self._write(path, text)
+        commit(self.root, f"edit {path}")
+        return record_module.input_tree()
+
+    def _seed_crate(self, crate: str, files: dict[str, str]) -> str:
+        for name, text in files.items():
+            self._write(f"limerick/crates/{crate}/src/{name}", text)
+        commit(self.root, f"seed {crate}")
+        return record_module.input_tree()
+
+    RUNTIME = "pub fn run() -> u32 {\n    1\n}\n"
+    LIB = "#[cfg(test)]\nmod tests;\n\n" + RUNTIME
+    INLINE = (
+        RUNTIME
+        + "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() { assert_eq!(1, 1); }\n}\n"
+    )
+    CORE = "limerick/crates/limerick-core/src/"
+
+    def test_a_test_gated_file_outside_the_gate_crates_keeps_the_input_tree(self):
+        before = self._seed_crate("limerick-core", {"lib.rs": self.LIB, "tests.rs": "// one\n"})
+        self.assertEqual(self._tree_after(self.CORE + "tests.rs", "// two\n"), before)
+
+    def test_a_file_under_a_gated_directory_module_keeps_the_input_tree(self):
+        lib = "#[cfg(test)]\nmod tests;\n"
+        before = self._seed_crate(
+            "limerick-core",
+            {"lib.rs": lib, "tests/mod.rs": "mod more;\n", "tests/more.rs": "// a\n"},
+        )
+        self.assertEqual(self._tree_after(self.CORE + "tests/more.rs", "// b\n"), before)
+
+    def test_an_inner_cfg_test_file_is_excluded(self):
+        before = self._seed_crate("limerick-core", {"lib.rs": "pub mod helper;\n" + self.RUNTIME})
+        # Its parent declares it ungated; the inner attribute alone gates it.
+        self.assertEqual(
+            self._tree_after(self.CORE + "helper.rs", "#![cfg(test)]\nfn a() {}\n"), before
+        )
+
+    def test_the_same_test_gated_file_in_a_gate_tested_crate_changes_the_tree(self):
+        for crate in ("limerick-mobile-ffi", "limerick-persistence"):
+            before = self._seed_crate(crate, {"lib.rs": self.LIB, "tests.rs": "// one\n"})
+            after = self._tree_after(f"limerick/crates/{crate}/src/tests.rs", "// two\n")
+            self.assertNotEqual(after, before, crate)
+
+    def test_a_runtime_src_change_changes_the_tree(self):
+        before = self._seed_crate("limerick-core", {"lib.rs": self.LIB, "tests.rs": "// one\n"})
+        after = self._tree_after(self.CORE + "lib.rs", self.LIB.replace("1\n", "2\n"))
+        self.assertNotEqual(after, before)
+
+    def test_changing_the_gate_itself_changes_the_tree(self):
+        before = self._seed_crate("limerick-core", {"lib.rs": self.LIB, "tests.rs": "// one\n"})
+        # Ungated, tests.rs is runtime code, and so is the declaration.
+        after = self._tree_after(self.CORE + "lib.rs", self.LIB.replace("#[cfg(test)]\n", ""))
+        self.assertNotEqual(after, before)
+
+    def test_unsure_gating_keeps_the_file_as_an_input(self):
+        cases = {
+            "ungated twice": "#[cfg(test)]\nmod t;\nmod t;\n",
+            "not exactly cfg(test)": "#[cfg(any(test, debug_assertions))]\nmod t;\n",
+            "path attribute": '#[cfg(test)]\nmod t;\n#[path = "t.rs"]\nmod u;\n',
+            "include!": '#[cfg(test)]\nmod t;\ninclude!("t.rs");\n',
+            "embedded": '#[cfg(test)]\nmod t;\nconst S: &str = include_str!("t.rs");\n',
+            "inline module": "mod outer {\n    #[cfg(test)]\n    mod t;\n}\n",
+            "never declared": self.RUNTIME,
+        }
+        for name, lib in cases.items():
+            before = self._seed_crate("limerick-core", {"lib.rs": lib, "t.rs": "// b\n"})
+            after = self._tree_after(self.CORE + "t.rs", "// a\n")
+            self.assertNotEqual(after, before, name)
+
+    def test_an_edit_inside_an_inline_test_module_keeps_the_tree(self):
+        before = self._seed_crate("limerick-core", {"lib.rs": self.INLINE})
+        edited = self.INLINE.replace("assert_eq!(1, 1)", 'assert_eq!(run(), 1); let s = "}";')
+        self.assertEqual(self._tree_after(self.CORE + "lib.rs", edited), before)
+        # Dropping the module, or adding the first one, is a test-only change too.
+        self.assertEqual(self._tree_after(self.CORE + "lib.rs", self.RUNTIME), before)
+        self.assertEqual(self._tree_after(self.CORE + "lib.rs", self.INLINE), before)
+
+    def test_a_change_beside_an_inline_test_module_changes_the_tree(self):
+        before = self._seed_crate("limerick-core", {"lib.rs": self.INLINE})
+        path = self.CORE + "lib.rs"
+        self.assertNotEqual(
+            self._tree_after(path, self.INLINE.replace("    1\n", "    2\n")), before
+        )
+        # Removing the gate turns the module into runtime code.
+        self.assertNotEqual(
+            self._tree_after(path, self.INLINE.replace("#[cfg(test)]\n", "")), before
+        )
+
+    def test_test_code_in_gate_tested_crates_stays_in_the_tree(self):
+        before = self._seed_crate("limerick-mobile-ffi", {"lib.rs": self.INLINE})
+        after = self._tree_after(
+            "limerick/crates/limerick-mobile-ffi/src/lib.rs", self.INLINE.replace("one()", "two()")
+        )
+        self.assertNotEqual(after, before)
+
+    def test_an_unparseable_file_stays_an_input(self):
+        text = self.RUNTIME + '\n#[cfg(test)]\nmod tests {\n    fn one() { let s = "oops; }\n}\n'
+        before = self._seed_crate("limerick-core", {"lib.rs": text})
+        after = self._tree_after(self.CORE + "lib.rs", text.replace("one()", "two()"))
+        self.assertNotEqual(after, before)
+
+    def test_a_test_module_sharing_a_line_with_code_stays_an_input(self):
+        text = "pub fn a() {} #[cfg(test)] mod tests { fn x() {} }\n"
+        before = self._seed_crate("limerick-core", {"lib.rs": text})
+        after = self._tree_after(self.CORE + "lib.rs", text.replace("x()", "y()"))
+        self.assertNotEqual(after, before)
+
     def test_coverage_baseline_changes_the_input_tree(self):
         before = record_module.input_tree()
         baseline = self.root / "mobile" / "coverage-baseline.json"

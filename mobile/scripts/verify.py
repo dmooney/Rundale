@@ -7,6 +7,7 @@ import argparse
 import datetime as dt
 import fcntl
 import hashlib
+import importlib
 import json
 import os
 import plistlib
@@ -26,10 +27,10 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 
 if __package__:
-    from . import rust_test_code
+    rust_test_code = importlib.import_module(".rust_test_code", __package__)
 else:  # run as a script from any directory
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import rust_test_code
+    rust_test_code = importlib.import_module("rust_test_code")
 
 PASSED = "passed"
 FAILED = "failed"
