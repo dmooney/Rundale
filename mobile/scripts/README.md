@@ -200,7 +200,14 @@ coverage baseline, which a recorded pass is never re-checked against, plus the
 verification tools (`verify.py`, `verify_record.py`, `record-ui-test.py`, `testflight_delivery.py`), which
 their unit tests cover, and Cargo `tests/`, `benches/` and `examples/` directories of crates whose tests
 the Mac gate does not run (`ATTESTATION_TEST_TARGET_PATHSPECS`; `limerick-persistence` and
-`limerick-mobile-ffi` stay in). `release.py` stays in, since it writes Info.plist
+`limerick-mobile-ffi` stay in). Test-only Rust code inside those crates' `src/` is
+also left out (`rust_test_code.py`, run on the temporary index after the path removals by
+both `verify_record.input_tree` and `VerificationRun._attestation_tree`): a file compiled only
+under `#[cfg(test)]` is dropped, and each own-line `#[cfg(test)] mod` block is cut from its
+file. A `#[path]` attribute or `include!` anywhere in a crate keeps its files in; an
+unparseable file, a gate other than exactly `#[cfg(test)]`, and a test module sharing a line
+with code all stay as inputs. A `#[cfg(test)]` item that is not a `mod` (a `fn`, `use` or
+`impl`) also stays in, as an edit to it counts as runtime. `release.py` stays in, since it writes Info.plist
 settings into the app. The recorded-pass input tree excludes `AGENTS.md` files
 at any depth. A merge
 elsewhere in the repository therefore keeps a pass valid, and a squash merge

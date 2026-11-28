@@ -195,9 +195,8 @@ GATE_TESTED_CRATES = (LIVING_WORLD_PACKAGE, PERSISTENCE_PACKAGE)
 # Cargo targets that only `cargo test`, `cargo bench` and `cargo run --example`
 # compile. build-rust-mobile.sh builds the limerick-mobile-ffi library alone, so
 # none is linked into the app (#2469), and CI's Linux Rust gates run them. Test
-# code inside `src/` (`#[cfg(test)]` modules, limerick-mobile-ffi's src/tests*)
-# stays in: a pathspec cannot tell it from runtime code, and an unsure file
-# counts as an app input.
+# code inside `src/` is not a pathspec matter: rust_test_code.normalize drops or
+# cuts it from the same index (#2485).
 ATTESTATION_TEST_TARGET_PATHSPECS = (
     ":(glob)limerick/crates/*/tests/**",
     ":(glob)limerick/crates/*/benches/**",

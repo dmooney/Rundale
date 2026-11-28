@@ -165,3 +165,9 @@ tests that stay in every gate.
   observe a chunk, then lose its label query when the next chunk arrives.
   Capture the row ID once and pass that ID to later geometry assertions; do
   not re-read it through the old text-label query.
+- The recorded-pass input tree (`verify_record.py tree`) rewrites Rust blobs in its temporary
+  index: files compiled only under `#[cfg(test)]` are dropped and own-line `#[cfg(test)] mod`
+  blocks cut out (`mobile/scripts/rust_test_code.py`), except in `limerick-mobile-ffi` and
+  `limerick-persistence`. Any change to that definition, or to
+  `limerick/scripts/rust-test-only.py` which it loads, changes every tree and costs one extra
+  TestFlight upload. Doubt must resolve toward "app input".
