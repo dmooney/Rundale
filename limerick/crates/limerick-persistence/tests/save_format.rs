@@ -340,7 +340,8 @@ fn a_save_at_each_task_stage_restores_that_stage_and_its_knowledge() {
     let db = Database::open(&dir.path().join("task.db")).unwrap();
     let branch = db.list_branches().unwrap().remove(0).id;
 
-    let stages: Vec<(TaskStatus, Box<dyn Fn(&mut limerick_types::PlayerProgress)>)> = vec![
+    type Step = Box<dyn Fn(&mut limerick_types::PlayerProgress)>;
+    let stages: Vec<(TaskStatus, Step)> = vec![
         (
             TaskStatus::Offered,
             Box::new(move |p| {
