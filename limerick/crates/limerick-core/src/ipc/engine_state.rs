@@ -196,8 +196,8 @@ pub fn build_engine_state(world: &WorldState, npc_manager: &NpcManager) -> Engin
     };
 
     let items = world.gossip_network.all_items();
-    let max_distortion = items.iter().map(|i| i.distortion_level).max().unwrap_or(0);
-    let distorted_item_count = items.iter().filter(|i| i.distortion_level > 0).count();
+    let max_distortion = items.iter().map(|i| i.max_distortion()).max().unwrap_or(0);
+    let distorted_item_count = items.iter().filter(|i| i.max_distortion() > 0).count();
     let grapevine = GrapevineStatus {
         item_count: world.gossip_network.len(),
         max_distortion,

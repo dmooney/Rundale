@@ -314,14 +314,21 @@ pub(crate) fn build_gossip_debug(world: &WorldState, npc_manager: &NpcManager) -
         .all_items()
         .iter()
         .map(|item| {
-            let mut known_names: Vec<String> =
-                item.known_by.iter().map(|id| name_of(*id)).collect();
+            // Each knower, with who told them when they were told.
+            let mut known_names: Vec<String> = item
+                .knowers
+                .iter()
+                .map(|(id, knowledge)| match knowledge.heard_from {
+                    Some(teller) => format!("{} (heard from {})", name_of(*id), name_of(teller)),
+                    None => name_of(*id),
+                })
+                .collect();
             known_names.sort();
             GossipItemDebug {
                 id: item.id,
-                content: item.content.clone(),
+                content: item.original_content().to_string(),
                 source_name: name_of(item.source),
-                distortion_level: item.distortion_level,
+                distortion_level: item.max_distortion(),
                 known_by: known_names,
                 timestamp: item.timestamp.format("%H:%M %Y-%m-%d").to_string(),
             }

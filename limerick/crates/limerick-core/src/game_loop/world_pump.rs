@@ -726,10 +726,15 @@ mod tests {
         };
         let (mut spread, mut held) = (0, 0);
         for seed in 0..40u64 {
-            let (mut world, mut manager, _, listener) = gossip_pair();
+            let (mut world, mut manager, source, listener) = gossip_pair();
             let mut rng = rand::rng();
             advance_world(&mut world, &mut manager, &mut rng, options(seed));
             let after_one = world.gossip_network.known_by(listener).len();
+            if after_one == 1 {
+                let item = world.gossip_network.known_by(listener)[0];
+                let heard = item.knowledge_of(listener).unwrap().heard_from;
+                assert_eq!(heard, Some(source), "seed {seed}: who told the listener");
+            }
             for _ in 0..5 {
                 advance_world(&mut world, &mut manager, &mut rng, options(seed));
             }
