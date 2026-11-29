@@ -369,6 +369,7 @@ mod tests {
                 "tiers",
                 "language",
                 "reactions",
+                "tasks",
                 "help"
             ]
         );

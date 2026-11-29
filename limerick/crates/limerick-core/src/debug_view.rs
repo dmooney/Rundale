@@ -107,6 +107,11 @@ pub const SUBCOMMANDS: &[DebugSubcommand] = &[
         npc: NpcArgument::None,
     },
     DebugSubcommand {
+        name: "tasks",
+        summary: "The task: its true state, and what each NPC knows of it",
+        npc: NpcArgument::None,
+    },
+    DebugSubcommand {
         name: "help",
         summary: "These views",
         npc: NpcArgument::None,
@@ -133,6 +138,7 @@ pub fn handle_debug(sub: Option<&str>, app: &DebugView<'_>) -> Vec<String> {
                 "memory" => debug_memory(app, arg),
                 "relationships" | "rels" => debug_relationships(app, arg),
                 "gossip" => debug_gossip(app, arg),
+                "tasks" | "task" => debug_tasks(app),
                 "language" | "lang" => debug_language(app),
                 "reactions" => debug_reactions(app),
                 "help" => debug_help(),
@@ -574,6 +580,84 @@ fn debug_language(app: &DebugView<'_>) -> Vec<String> {
     ];
     for line in directive.lines() {
         lines.push(format!("    {line}"));
+    }
+    lines
+}
+
+/// The authored task: the ledger's true state, then each NPC's view of it as
+/// their dialogue input would carry it (issue 2308).
+fn debug_tasks(app: &DebugView<'_>) -> Vec<String> {
+    let progress = &app.world.player_progress;
+    let mut lines = vec!["[DEBUG TASKS]".to_string()];
+    let Some(script) = progress.script() else {
+        lines.push("  (no tasks)".to_string());
+        return lines;
+    };
+    let place = |id: LocationId| {
+        app.world
+            .graph
+            .get(id)
+            .map_or_else(|| format!("location #{}", id.0), |l| l.name.clone())
+    };
+    let when = |at: chrono::DateTime<chrono::Utc>| at.format("%a %d %b %H:%M").to_string();
+    lines.push(format!(
+        "  Authored: {} (from {}, for {} at {})",
+        script.id,
+        script.giver_name,
+        script.recipient_name,
+        place(script.site)
+    ));
+    match progress.script_task() {
+        None => lines.push("  (no tasks)".to_string()),
+        Some(task) => {
+            use limerick_types::TaskStatus;
+            let status = match task.status {
+                TaskStatus::Offered if task.lifecycle.declined => "offered, declined",
+                TaskStatus::Offered => "offered",
+                TaskStatus::Assigned => "assigned",
+                TaskStatus::InProgress => "in progress",
+                TaskStatus::Delivered => "delivered",
+                TaskStatus::Completed => "completed",
+                TaskStatus::Abandoned => "abandoned",
+                TaskStatus::Failed => "failed",
+            };
+            lines.push(format!(
+                "  Task #{} [{status}]: {}",
+                task.id.0, task.description
+            ));
+            let life = &task.lifecycle;
+            let mut facts = vec![format!("taken on or offered {}", when(task.assigned_at))];
+            if let Some(at) = life.deadline {
+                facts.push(format!("outcome at {}", when(at)));
+            }
+            if let Some(at) = life.delivered_at {
+                facts.push(format!("delivered {}", when(at)));
+            }
+            if let Some(at) = life.claimed_done_at {
+                facts.push(format!("player claimed done {}", when(at)));
+            }
+            if let Some(end) = life.ended {
+                facts.push(format!(
+                    "ended {end:?} {}",
+                    life.ended_at.map(when).unwrap_or_default()
+                ));
+            }
+            lines.push(format!("    True state: {}", facts.join("; ")));
+        }
+    }
+    lines.push("  What each NPC knows:".to_string());
+    let mut people: Vec<_> = app.npc_manager.all_npcs().collect();
+    people.sort_by_key(|npc| npc.id);
+    for npc in people {
+        let known = progress.knowledge_lines(npc.id);
+        if known.is_empty() {
+            lines.push(format!("    {}: (nothing)", npc.name));
+        } else {
+            for (index, line) in known.iter().enumerate() {
+                let who = if index == 0 { npc.name.as_str() } else { "" };
+                lines.push(format!("    {who:<18}{line}"));
+            }
+        }
     }
     lines
 }

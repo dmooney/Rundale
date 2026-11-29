@@ -59,7 +59,8 @@ pub fn to_journal_event(event: &GameEvent) -> Option<WorldEvent> {
             new_weather: new_weather.clone(),
         }),
         GameEvent::PlayerTaskAssigned { task, .. }
-        | GameEvent::PlayerTaskProgressed { task, .. } => {
+        | GameEvent::PlayerTaskProgressed { task, .. }
+        | GameEvent::PlayerTaskTransitioned { task, .. } => {
             Some(WorldEvent::PlayerTaskStateChanged { task: task.clone() })
         }
         // Festival, life events, NPC arrival/departure, and player movement
@@ -210,6 +211,7 @@ mod tests {
             started_at: None,
             completed_at: None,
             last_matching_action: None,
+            lifecycle: Default::default(),
         };
         let assigned = GameEvent::PlayerTaskAssigned {
             task: task.clone(),
@@ -220,6 +222,7 @@ mod tests {
                 status: TaskStatus::InProgress,
                 started_at: Some(test_time()),
                 last_matching_action: Some("I dig over the potato patch.".to_string()),
+                lifecycle: Default::default(),
                 ..task.clone()
             },
             previous_status: TaskStatus::Assigned,
@@ -238,6 +241,7 @@ mod tests {
                     status: TaskStatus::InProgress,
                     started_at: Some(test_time()),
                     last_matching_action: Some("I dig over the potato patch.".to_string()),
+                    lifecycle: Default::default(),
                     ..task
                 },
             })

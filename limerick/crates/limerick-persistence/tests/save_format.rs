@@ -28,9 +28,13 @@
 //!   buyer) had spread from Mícheál to Róisín. Its gossip item is the old
 //!   shape: one shared `content` and `distortion_level`, and a `known_by`
 //!   set of Mícheál (NPC 2) and Róisín (NPC 3).
+//! - `format_7_save.db`: format 7, a real `limerick-mobile-ffi` save written
+//!   by the build before format 8: a new game on the canonical world, a
+//!   greeting to Róisín and an hour and a half waited at the cottage. Its
+//!   task ledger is the format 7 shape: no tasks and no authored task.
 //! - `future_format_unknown_event_save.db`: the format 2 save as a newer
-//!   build would leave it: stamped format 8 (7 before format 7 shipped, 6 before format 6, 5
-//!   before format 5, 4 before format 4), an extra `harvest_festivals` table, a latest
+//!   build would leave it: stamped format 9 (8 before format 8 shipped, 7 before
+//!   format 7, 6 before format 6, 5 before format 5, 4 before format 4), an extra `harvest_festivals` table, a latest
 //!   snapshot with a field this build does not know (`harvest_moon`) and a
 //!   content identity (`rundale` 1.1.0), and a transcript event of a kind
 //!   this build does not know (`harvest_festival`).
@@ -251,6 +255,152 @@ fn the_format_6_save_migrates_its_gossip_to_per_knower_records() {
     );
 }
 
+/// A format 7 save opens, is restamped, and its task ledger (no tasks, no
+/// authored task) loads empty. Restored into a world loaded from the mod, it
+/// takes the mod's authored task, so a save made before the task existed can
+/// still be offered it; a save that carries its own copy keeps that copy.
+#[test]
+fn the_format_7_save_has_an_empty_ledger_and_takes_the_mods_task() {
+    let (_dir, path) = copy_of("format_7_save.db");
+    let inspection = inspect_save(&path).unwrap();
+    assert_eq!(inspection.format_version, 7);
+    assert!(inspection.needs_migration());
+
+    let db = Database::open(&path).unwrap();
+    let branch = db.list_branches().unwrap().remove(0);
+    let recovery = db
+        .load_recovery_data(branch.id)
+        .unwrap()
+        .expect("a snapshot");
+    drop(db);
+    assert_eq!(user_version(&path), SAVE_FORMAT_VERSION);
+    assert!(recovery.snapshot.player_progress.is_empty());
+    assert!(recovery.snapshot.player_progress.script().is_none());
+    // The format 7 gossip, with who told whom, is unchanged.
+    let mut world = limerick_world::WorldState::new();
+    world.player_progress.seed_script(authored_script());
+    let mut npcs = limerick_npc::manager::NpcManager::new();
+    recovery.snapshot.restore(&mut world, &mut npcs);
+    assert_eq!(
+        world
+            .player_progress
+            .script()
+            .map(|script| script.id.as_str()),
+        Some("test-task"),
+        "a save with no authored task takes the mod's"
+    );
+    assert!(world.player_progress.script_task().is_none());
+    assert!(
+        world
+            .gossip_network
+            .all_items()
+            .iter()
+            .any(|item| item.original_content().contains("cattle buyer")),
+        "the format 7 gossip is unchanged"
+    );
+}
+
+fn authored_script() -> limerick_types::TaskScript {
+    limerick_types::TaskScript {
+        id: "test-task".into(),
+        giver: limerick_types::NpcId(3),
+        giver_name: "Róisín Connolly".into(),
+        recipient: limerick_types::NpcId(1),
+        recipient_name: "Peig Hannigan".into(),
+        site: limerick_types::LocationId(2),
+        description: "Tell Peig Hannigan to hold the letters.".into(),
+        recipient_message: "asks you to hold the letters.".into(),
+        outcome_after_days: 1,
+        outcome_minute_of_day: 480,
+        giver_kept: "kept".into(),
+        giver_false_claim: "false".into(),
+        giver_never_brought: "never".into(),
+        recipient_holding: "holding".into(),
+    }
+}
+
+/// A save made at each stage of the task restores to that stage, with its
+/// own authored task and each NPC's knowledge, and a restore never replaces
+/// the save's copy with the mod's.
+#[test]
+fn a_save_at_each_task_stage_restores_that_stage_and_its_knowledge() {
+    use chrono::TimeZone;
+    use limerick_types::{NpcId, TaskStatus};
+    let at = |day, hour| {
+        chrono::Utc
+            .with_ymd_and_hms(1820, 3, day, hour, 0, 0)
+            .unwrap()
+    };
+    let giver = NpcId(3);
+    let recipient = NpcId(1);
+    let dir = tempfile::tempdir().unwrap();
+    let mut world = limerick_world::WorldState::new();
+    world.player_progress.seed_script(authored_script());
+    let npcs = limerick_npc::manager::NpcManager::new();
+    let db = Database::open(&dir.path().join("task.db")).unwrap();
+    let branch = db.list_branches().unwrap().remove(0).id;
+
+    let stages: Vec<(TaskStatus, Box<dyn Fn(&mut limerick_types::PlayerProgress)>)> = vec![
+        (
+            TaskStatus::Offered,
+            Box::new(move |p| {
+                p.offer_task(giver, at(20, 9)).unwrap();
+            }),
+        ),
+        (
+            TaskStatus::Assigned,
+            Box::new(move |p| {
+                p.accept_offer(giver, at(20, 9)).unwrap();
+            }),
+        ),
+        (
+            TaskStatus::Delivered,
+            Box::new(move |p| {
+                p.deliver(recipient, at(20, 10)).unwrap();
+            }),
+        ),
+        (
+            TaskStatus::Completed,
+            Box::new(move |p| {
+                p.resolve_due(at(21, 9));
+            }),
+        ),
+    ];
+    for (expected, step) in stages {
+        step(&mut world.player_progress);
+        db.save_snapshot(
+            branch,
+            &limerick_persistence::GameSnapshot::capture(&world, &npcs),
+        )
+        .unwrap();
+        let recovery = db.load_recovery_data(branch).unwrap().unwrap();
+        let mut restored = limerick_world::WorldState::new();
+        let mut restored_npcs = limerick_npc::manager::NpcManager::new();
+        let mut other = authored_script();
+        other.id = "the-mods-other-copy".into();
+        restored.player_progress.seed_script(other);
+        recovery.snapshot.restore(&mut restored, &mut restored_npcs);
+        assert_eq!(
+            restored.player_progress, world.player_progress,
+            "{expected:?}"
+        );
+        assert_eq!(
+            restored.player_progress.script().unwrap().id,
+            "test-task",
+            "the save's own copy of the task wins"
+        );
+        assert_eq!(
+            restored.player_progress.script_task().unwrap().status,
+            expected
+        );
+        assert_eq!(
+            restored.player_progress.knowledge_lines(giver),
+            world.player_progress.knowledge_lines(giver),
+            "{expected:?}"
+        );
+    }
+}
+
 #[test]
 fn the_format_2_save_keeps_its_turn_journal() {
     let (_dir, path) = copy_of("turn_journal_v2_save.db");
@@ -272,7 +422,7 @@ fn the_format_2_save_keeps_its_turn_journal() {
 fn a_newer_format_opens_unchanged_when_its_state_reads() {
     let (_dir, path) = copy_of("future_format_unknown_event_save.db");
     let inspection = inspect_save(&path).unwrap();
-    assert_eq!(inspection.format_version, 8);
+    assert_eq!(inspection.format_version, 9);
     assert!(!inspection.needs_migration());
     assert_eq!(
         inspection.branches[0]
@@ -293,7 +443,7 @@ fn a_newer_format_opens_unchanged_when_its_state_reads() {
         .collect();
     assert_eq!(unknown.len(), 1, "the unknown event is kept");
     drop(db);
-    assert_eq!(user_version(&path), 8, "a newer stamp is never lowered");
+    assert_eq!(user_version(&path), 9, "a newer stamp is never lowered");
     let conn = Connection::open(&path).unwrap();
     let festivals: i64 = conn
         .query_row("SELECT COUNT(*) FROM harvest_festivals", [], |row| {

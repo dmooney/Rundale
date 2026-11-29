@@ -45,7 +45,7 @@ pub use world::world_state_from_mod;
 pub use dialogue_context::DialogueContext;
 
 // Re-export the living-world proof facts
-pub use living_world::{GossipFact, LivingWorld, TaskFact};
+pub use living_world::{GossipFact, LivingWorld, TaskFact, TaskOutcomeFact};
 
 // Re-export Endpoint definition types
 pub use endpoints::{

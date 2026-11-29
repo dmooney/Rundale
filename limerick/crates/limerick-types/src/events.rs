@@ -15,6 +15,7 @@ use tokio::sync::broadcast;
 
 use crate::ids::{LocationId, NpcId};
 use crate::player_progress::{PlayerTask, TaskStatus};
+use crate::task_lifecycle::TaskTransition;
 
 /// Authoritative direction of a nonverbal reaction retained in NPC history.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -249,6 +250,20 @@ pub enum GameEvent {
         /// When the action was accepted by the engine.
         timestamp: DateTime<Utc>,
     },
+    /// The authored task changed state: offered, taken on, delivered, quit,
+    /// reported done, or settled at its outcome.
+    ///
+    /// `task` is the authoritative post-mutation record. The engine decides
+    /// every transition from the ledger and the world; a model's output only
+    /// proposes a classification of the player's line.
+    PlayerTaskTransitioned {
+        /// Canonical task record after the change.
+        task: PlayerTask,
+        /// What changed.
+        transition: TaskTransition,
+        /// When it changed (game time).
+        timestamp: DateTime<Utc>,
+    },
     /// A significant life event occurred for an NPC.
     LifeEvent {
         /// Which NPC experienced the event.
@@ -300,6 +315,7 @@ impl GameEvent {
             | GameEvent::PlayerMoved { timestamp, .. }
             | GameEvent::PlayerTaskAssigned { timestamp, .. }
             | GameEvent::PlayerTaskProgressed { timestamp, .. }
+            | GameEvent::PlayerTaskTransitioned { timestamp, .. }
             | GameEvent::LifeEvent { timestamp, .. }
             | GameEvent::NpcInteraction { timestamp, .. } => *timestamp,
         }
@@ -322,6 +338,7 @@ impl GameEvent {
             GameEvent::PlayerMoved { .. } => "PlayerMoved",
             GameEvent::PlayerTaskAssigned { .. } => "PlayerTaskAssigned",
             GameEvent::PlayerTaskProgressed { .. } => "PlayerTaskProgressed",
+            GameEvent::PlayerTaskTransitioned { transition, .. } => transition.name(),
             GameEvent::LifeEvent { .. } => "LifeEvent",
             GameEvent::NpcInteraction { .. } => "NpcInteraction",
         }
@@ -557,6 +574,7 @@ mod tests {
             started_at: Some(ts),
             completed_at: None,
             last_matching_action: Some("I dig over the potato patch.".to_string()),
+            lifecycle: Default::default(),
         };
         let event = GameEvent::PlayerTaskProgressed {
             task: task.clone(),

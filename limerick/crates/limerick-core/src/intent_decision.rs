@@ -16,6 +16,7 @@ use crate::npc::NpcId;
 use crate::npc::manager::NpcManager;
 use crate::world::WorldState;
 use limerick_types::LocationId;
+use limerick_types::{PlayerProgress, TaskStatus};
 
 /// The intent input's fixed `role` value.
 pub const INTENT_ROLE: &str = "player_intent";
@@ -23,6 +24,9 @@ pub const INTENT_ROLE: &str = "player_intent";
 pub const MAX_LINE_CHARS: usize = 1024;
 /// Minimum probability for an answer to be acted on (design §4.3).
 pub const ANSWER_THRESHOLD: f64 = 0.70;
+/// Minimum probability for the `task` answer to be acted on. A task change
+/// commits state, so it asks more than the answers that only route a line.
+pub const TASK_THRESHOLD: f64 = 0.80;
 /// Minimum probability that a line talks about a person present (design
 /// §4.3, question 2).
 pub const MENTION_THRESHOLD: f64 = 0.70;
@@ -70,6 +74,97 @@ pub struct IntentEndpointInput {
     pub places: Vec<PlaceOption>,
     /// Candidate phrases cut from the line.
     pub phrases: Vec<PhraseOption>,
+    /// What the player has going with each person present about the task
+    /// (the `task` question's context); empty when nobody present is the
+    /// giver or recipient of a task that can still move.
+    pub tasks: Vec<TaskOption>,
+}
+
+/// What the `task` question may be about, for one person present.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskOption {
+    /// The person's full name, as in `present`.
+    pub person: String,
+    /// `offer_pending`, `carrying_for_them`, `delivered_for_them` or
+    /// `message_for_them`.
+    pub situation: String,
+    /// The errand, as its giver says it.
+    pub errand: String,
+}
+
+/// The player's task move in a line, as the `task` question answered it (the
+/// one `rundale-intent` question that can change the task ledger). The engine
+/// acts on one only when it is valid in the current state and the line is
+/// spoken to one person.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskChoice {
+    /// Nothing about the task.
+    #[default]
+    None,
+    /// Asking this person for work or help.
+    Request,
+    /// Answering a pending offer: yes.
+    Accept,
+    /// Answering a pending offer: no.
+    Decline,
+    /// Passing the carried message on to its recipient.
+    Deliver,
+    /// Telling the giver the job is done.
+    ReportDone,
+    /// Telling the giver they cannot or will not do it.
+    Abandon,
+}
+
+impl TaskChoice {
+    /// Whether the line has no task move.
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+
+    fn from_choice(choice: &str) -> Self {
+        match choice {
+            "request" => Self::Request,
+            "accept" => Self::Accept,
+            "decline" => Self::Decline,
+            "deliver" => Self::Deliver,
+            "report_done" => Self::ReportDone,
+            "abandon" => Self::Abandon,
+            _ => Self::None,
+        }
+    }
+}
+
+/// The task options for the people present: only a task the player can still
+/// move, and only with its giver or its recipient.
+fn task_options(progress: &PlayerProgress, present: &[&crate::npc::Npc]) -> Vec<TaskOption> {
+    let (Some(script), Some(task)) = (progress.script(), progress.script_task()) else {
+        return Vec::new();
+    };
+    let errand = bounded(&script.description, MAX_DESCRIPTION_CHARS);
+    let mut options = Vec::new();
+    for person in present {
+        let npc = person.id;
+        let situation = if npc == script.giver {
+            match task.status {
+                TaskStatus::Offered if !task.lifecycle.declined => "offer_pending",
+                TaskStatus::Assigned => "carrying_for_them",
+                TaskStatus::Delivered => "delivered_for_them",
+                _ => continue,
+            }
+        } else if npc == script.recipient && task.status == TaskStatus::Assigned {
+            "message_for_them"
+        } else {
+            continue;
+        };
+        options.push(TaskOption {
+            person: bounded(&person.name, MAX_NAME_CHARS),
+            situation: situation.to_string(),
+            errand: errand.clone(),
+        });
+    }
+    options
 }
 
 /// A person present.
@@ -188,6 +283,10 @@ pub struct RecipientDecision {
     /// to them, in roster order.
     #[serde(default)]
     pub mentioned: Vec<String>,
+    /// The task move the line makes, when the `task` answer cleared its
+    /// threshold; the engine still checks it against the ledger.
+    #[serde(default, skip_serializing_if = "TaskChoice::is_none")]
+    pub task: TaskChoice,
 }
 
 /// One answered intent call.
@@ -472,6 +571,8 @@ pub fn intent_input(
         })
         .collect();
 
+    let tasks = task_options(&world.player_progress, &present_people);
+
     (
         IntentEndpointInput {
             role: INTENT_ROLE.to_string(),
@@ -484,6 +585,7 @@ pub fn intent_input(
             mentionable,
             places,
             phrases,
+            tasks,
         },
         options,
     )
@@ -589,6 +691,13 @@ pub fn intent_from_decision(
         },
         _ => None,
     };
+    // An answer the engine does not know, or that is unsure, is no task move
+    // (a task `choice` is not an id offered in this call, so it is never an
+    // error).
+    let task = match top(&output, "task") {
+        Some((choice, p)) if p >= TASK_THRESHOLD => TaskChoice::from_choice(&choice),
+        _ => TaskChoice::None,
+    };
     let (choice, p) = top(&output, "recipient")?;
     // Every answer must be an option this call offered, confident or not.
     let recipient = match choice.as_str() {
@@ -628,6 +737,7 @@ pub fn intent_from_decision(
         recipient: RecipientDecision {
             recipient,
             mentioned: mentioned.into_iter().map(|(_, name)| name).collect(),
+            task,
         },
     })
 }
@@ -810,5 +920,122 @@ mod tests {
         );
         assert!(phrases.contains(&"the old well".to_string()), "{phrases:?}");
         assert!(!phrases.contains(&"the".to_string()));
+    }
+
+    fn with_task(mut output: Value, task: &str, p: f64) -> Value {
+        output["task"] = choice(task, p);
+        output
+    }
+
+    #[test]
+    fn a_confident_task_answer_is_read_and_each_choice_is_known() {
+        for (name, expected) in [
+            ("none", TaskChoice::None),
+            ("request", TaskChoice::Request),
+            ("accept", TaskChoice::Accept),
+            ("decline", TaskChoice::Decline),
+            ("deliver", TaskChoice::Deliver),
+            ("report_done", TaskChoice::ReportDone),
+            ("abandon", TaskChoice::Abandon),
+        ] {
+            let output = with_task(answer(("talk", 0.95), ("p2", 0.9)), name, 0.9);
+            assert_eq!(decide(output).unwrap().recipient.task, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_task_answer_below_the_threshold_unknown_or_missing_is_no_task_move() {
+        let base = answer(("talk", 0.95), ("p2", 0.9));
+        let at = |p| decide(with_task(base.clone(), "request", p)).unwrap();
+        assert_eq!(at(TASK_THRESHOLD).recipient.task, TaskChoice::Request);
+        assert_eq!(at(TASK_THRESHOLD - 0.01).recipient.task, TaskChoice::None);
+        // A choice the engine does not know is no move, and not an error.
+        let unknown = decide(with_task(base.clone(), "marry_her", 0.99)).unwrap();
+        assert_eq!(unknown.recipient.task, TaskChoice::None);
+        // An answer from before the question existed has no task move.
+        assert_eq!(decide(base).unwrap().recipient.task, TaskChoice::None);
+    }
+
+    #[test]
+    fn a_task_move_in_a_line_that_is_not_talk_is_dropped() {
+        let mut output = with_task(answer(("move", 0.95), ("no_one", 0.9)), "accept", 0.99);
+        output["destination"] = choice("l2", 0.9);
+        let decision = decide(output).unwrap();
+        assert_eq!(decision.intent.intent, IntentKind::Move);
+        assert_eq!(decision.recipient.task, TaskChoice::None);
+    }
+
+    #[test]
+    fn the_task_move_is_journaled_with_the_decision_and_omitted_when_none() {
+        let none = RecipientDecision::default();
+        assert!(!serde_json::to_string(&none).unwrap().contains("task"));
+        let accept = RecipientDecision {
+            task: TaskChoice::ReportDone,
+            ..RecipientDecision::default()
+        };
+        let json = serde_json::to_string(&accept).unwrap();
+        assert!(json.contains("\"task\":\"report_done\""), "{json}");
+        let back: RecipientDecision = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, accept);
+        // A decision journaled before the task answer existed still reads.
+        let old: RecipientDecision =
+            serde_json::from_str(r#"{"recipient":{"kind":"no_one"},"mentioned":[]}"#).unwrap();
+        assert_eq!(old.task, TaskChoice::None);
+    }
+
+    #[test]
+    fn the_intent_input_offers_the_task_only_with_the_people_it_is_between() {
+        use limerick_types::{NpcId, TaskScript};
+        let (mut world, npcs) = two_micheals();
+        // Róisín (3) gives the errand; Mícheál Connolly (1) is its recipient.
+        world.player_progress.seed_script(TaskScript {
+            id: "t".into(),
+            giver: NpcId(3),
+            giver_name: "Róisín Connolly".into(),
+            recipient: NpcId(1),
+            recipient_name: "Mícheál Connolly".into(),
+            site: LocationId(3),
+            description: "Tell Mícheál to hold the post.".into(),
+            recipient_message: "asks you to hold the post.".into(),
+            outcome_after_days: 1,
+            outcome_minute_of_day: 480,
+            giver_kept: "k".into(),
+            giver_false_claim: "f".into(),
+            giver_never_brought: "n".into(),
+            recipient_holding: "h".into(),
+        });
+        let now = world.clock.now();
+        let seen = |world: &WorldState| {
+            intent_input(world, &npcs, "line")
+                .0
+                .tasks
+                .into_iter()
+                .map(|task| (task.person, task.situation))
+                .collect::<Vec<_>>()
+        };
+        let giver = "Róisín Connolly".to_string();
+        let recipient = "Mícheál Connolly".to_string();
+        assert!(seen(&world).is_empty(), "nothing offered yet");
+
+        world.player_progress.offer_task(NpcId(3), now).unwrap();
+        assert_eq!(seen(&world), [(giver.clone(), "offer_pending".to_string())]);
+        world.player_progress.decline_offer(NpcId(3), now).unwrap();
+        assert!(seen(&world).is_empty(), "a refused offer is not pending");
+        world.player_progress.offer_task(NpcId(3), now).unwrap();
+        world.player_progress.accept_offer(NpcId(3), now).unwrap();
+        assert_eq!(
+            seen(&world),
+            [
+                (recipient.clone(), "message_for_them".to_string()),
+                (giver.clone(), "carrying_for_them".to_string()),
+            ],
+            "people in roster order"
+        );
+        world.player_progress.deliver(NpcId(1), now).unwrap();
+        assert_eq!(seen(&world), [(giver, "delivered_for_them".to_string())]);
+        world
+            .player_progress
+            .resolve_due(now + chrono::Duration::days(2));
+        assert!(seen(&world).is_empty(), "an ended task is not offered");
     }
 }
