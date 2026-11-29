@@ -287,6 +287,19 @@ to the [dynamic NPC context](dynamic-npc-context.md):
   the rent is up" (the teller's name as the dialogue input names them
   elsewhere); if the teller is no longer in the world it reads "You heard: the
   rent is up"; a rumour the character is the source of is the plain wording.
+- The errand between the player and the NPC, when there is one (issue 2308,
+  [task engine requirements](task-engine-requirements.md) section 0). The ledger
+  keeps the true state; each speaker is told only what they could know, as plain
+  sentences in `thisMoment.theStranger` after what the player told them, in no
+  new field. The giver knows what they asked and how the stranger answered ("You
+  are asking the stranger to tell Peig ...", "The stranger agreed to ...", "The
+  stranger turned down ..."), and, once the stranger says it is done, only that
+  they "have no way yet to know if that is so", whether or not it is true. The
+  recipient knows nothing until the message reaches them ("The stranger told you
+  Róisín Connolly asks you to ..."). At the authored outcome (a letter at 08:00
+  the next day) the giver learns the truth and the recipient, if told, that the
+  letter came. A third person is told nothing. These lines are state, never read
+  from a reply.
 - Whether the player's line holds something foreign to 1820 (decision 16),
   for talk only. The flag says only that the line holds something the
   character would not know; the character works out what, and reacts with
@@ -496,11 +509,11 @@ backstory or feelings. A speaker the content puts in no village knows the
 whole world. Lists are capped at 32 entries and `justSaid` at the last 8
 exchanges the speaker witnessed.
 
-`thisMoment.theStranger` renders the frozen prompt's `stranger_known`. The
-engine's only per-NPC knowledge of the player is the name they gave, so a
-speaker who learned it before this line meets "someone you have met before"
-who told them their name; otherwise a stranger. Remembering more of what the
-player said across meetings is issue 2196. `thisMoment.notice` waits for the
+`thisMoment.theStranger` renders the frozen prompt's `stranger_known`. What the
+engine knows of the player per NPC is the name they gave, the plain statements
+about themselves they told that NPC (issue 2196) and the errand sentences above,
+so a speaker who learned any of it before this line meets "someone you have met
+before" with those lines; otherwise a stranger. `thisMoment.notice` waits for the
 `rundale-intent` anachronism question (§6.6).
 
 The phone's bridge sends the engine's input bytes unchanged

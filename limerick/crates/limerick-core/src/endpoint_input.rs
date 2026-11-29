@@ -640,7 +640,7 @@ fn just_said(world: &WorldState, speaker_id: NpcId) -> Vec<SaidLine> {
 /// What `speaker_id` knows of the player from before this line: the name
 /// the player gave them and what the player told them about themselves, one
 /// sentence each, from the state the NPC holds (issue 2196).
-fn stranger_known(npc_manager: &NpcManager, speaker_id: NpcId) -> Vec<String> {
+fn stranger_known(world: &WorldState, npc_manager: &NpcManager, speaker_id: NpcId) -> Vec<String> {
     let name = npc_manager
         .player_name_known_by(speaker_id)
         .map(|name| format!("They told you their name is {name}."));
@@ -648,7 +648,12 @@ fn stranger_known(npc_manager: &NpcManager, speaker_id: NpcId) -> Vec<String> {
         .player_facts_known_by(speaker_id)
         .iter()
         .map(|fact| format!("They told you: \"{fact}\""));
-    name.into_iter().chain(facts).collect()
+    // The authored task, as far as this speaker knows it: the giver, what
+    // they asked and were answered; the recipient, only once the message
+    // reached them. The ledger holds the truth; each speaker is told only
+    // their part (issue 2308).
+    let task = world.player_progress.knowledge_lines(speaker_id);
+    name.into_iter().chain(facts).chain(task).collect()
 }
 
 /// `thisMoment.theStranger` for what the speaker knows of the player.
@@ -711,7 +716,7 @@ fn this_moment(
         weather: world.weather.to_string(),
         feast_today,
         also_here,
-        the_stranger: the_stranger(&stranger_known(npc_manager, speaker.id)),
+        the_stranger: the_stranger(&stranger_known(world, npc_manager, speaker.id)),
         how_you_came_to_answer: addressing.sentence().to_string(),
         just_said: just_said(world, speaker.id),
         notice: None,
@@ -911,5 +916,63 @@ mod tests {
         let full = knows_of(MAX_LIST_ENTRIES);
         assert_eq!(full.len(), MAX_LIST_ENTRIES);
         assert!(full.iter().all(|line| line.starts_with("authored")));
+    }
+
+    /// The task sentences join what the speaker knows of the stranger, and
+    /// reach only the people they are for: the giver after an offer, the
+    /// recipient only once the message was delivered, no one else.
+    #[test]
+    fn the_task_reaches_only_the_speakers_it_is_for() {
+        use limerick_types::{LocationId, TaskScript};
+        let mut manager = NpcManager::new();
+        for id in [1, 2, 3] {
+            let mut npc = Npc::new_test_npc();
+            npc.id = NpcId(id);
+            manager.add_npc(npc);
+        }
+        manager.teach_player_name(NpcId(3), "Seán".to_string());
+        let mut world = WorldState::new();
+        world.player_progress.seed_script(TaskScript {
+            id: "t".into(),
+            giver: NpcId(3),
+            giver_name: "Róisín Connolly".into(),
+            recipient: NpcId(1),
+            recipient_name: "Peig Hannigan".into(),
+            site: LocationId(2),
+            description: "Tell Peig to hold the post.".into(),
+            recipient_message: "asks you to hold the post.".into(),
+            outcome_after_days: 1,
+            outcome_minute_of_day: 480,
+            giver_kept: "k".into(),
+            giver_false_claim: "f".into(),
+            giver_never_brought: "n".into(),
+            recipient_holding: "h".into(),
+        });
+        let now = world.clock.now();
+        let known = |world: &WorldState, id| stranger_known(world, &manager, NpcId(id));
+        for id in [1, 2, 3] {
+            assert_eq!(
+                known(&world, id).len(),
+                usize::from(id == 3),
+                "only the name, before any offer"
+            );
+        }
+        world.player_progress.offer_task(NpcId(3), now).unwrap();
+        world.player_progress.accept_offer(NpcId(3), now).unwrap();
+        assert_eq!(
+            known(&world, 3),
+            [
+                "They told you their name is Seán.",
+                "The stranger agreed to tell Peig to hold the post."
+            ]
+        );
+        assert!(known(&world, 1).is_empty(), "the recipient is not told yet");
+        assert!(known(&world, 2).is_empty());
+        world.player_progress.deliver(NpcId(1), now).unwrap();
+        assert_eq!(
+            known(&world, 1),
+            ["The stranger told you Róisín Connolly asks you to hold the post."]
+        );
+        assert!(known(&world, 2).is_empty(), "a third person is never told");
     }
 }
