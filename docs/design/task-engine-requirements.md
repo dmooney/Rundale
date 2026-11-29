@@ -1,18 +1,21 @@
 # Task engine requirements: the Phase 6 task and work referrals
 
-> Status: **Proposed, awaiting owner. Nothing here is accepted.** ·
+> Status: **Decisions D1 to D6 and D11 decided by the owner on 2026-11-29;
+> implemented by issue [#2308](https://github.com/dmooney/Rundale/issues/2308).**
+> Sections 1 to 5 and 7 are the original proposal and its evidence; where they
+> differ from [section 0](#0-decided-design-2026-11-29) or the decided
+> [section 6](#6-decisions), section 0 and section 6 govern. ·
 > Issue: [#1891](https://github.com/dmooney/Rundale/issues/1891) (task engine:
 > revisit requirements first; consolidates #1899, #1890 and #1900) ·
-> Blocks: [#2308](https://github.com/dmooney/Rundale/issues/2308) (Phase 6 task
+> Implements: [#2308](https://github.com/dmooney/Rundale/issues/2308) (Phase 6 task
 > proof) · Milestone: Living world (spec Milestone 6)
 
-This is the requirements-first step the owner asked for on 2026-10-04: record the
+This is the requirements-first step the owner asked for on 2026-10-04: the
 intended task gameplay and the authoritative engine contract for the current
-mobile direction before any implementation. It is a proposal. It does not change
-engine code, Endpoints or prompts, it does not mark any requirement accepted, and
-it does not wire model `assigned_task` metadata into durable state or restore the
-old task behaviour. The decisions that remain the owner's are in
-[section 6](#6-open-decisions-for-the-owner); each is marked **NOT DECIDED**.
+mobile direction. It was written as a proposal; the owner decided the questions
+it left open on 2026-11-29 ([section 6](#6-decisions)) and the task was built to
+them. It does not wire model `assigned_task` metadata into durable state or
+restore the old task behaviour.
 
 Every statement is labelled by kind:
 
@@ -21,6 +24,93 @@ Every statement is labelled by kind:
 - **Model promise**: something a model said or emitted. Never a fact until the
   engine commits it.
 - **Proposed**: this document's contract for the mobile product.
+
+## 0. Decided design (2026-11-29)
+
+The owner's decisions, as built. The principle holds: the engine owns the true
+task state; a model only proposes a classification of the player's line, and the
+engine acts on it when it is valid in the current state.
+
+**States.** `Offered -> Assigned -> Delivered -> Completed` (verified), or
+`Abandoned { Quit | Expired }`, or `Failed` (a claim of done that the outcome
+showed false). Declining leaves the offer standing and refused; the giver may
+offer again later, and the task is not abandoned.
+
+**One intent field, no phrase matching.** The intent Endpoint
+(`rundale-intent`, Jev) answers one more categorical question, `task`, in the
+shape of its other fields (`choice`, `confidence`, `probabilities`):
+
+| Choice        | Meaning                                         | The engine acts only when                                                                     |
+| ------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `none`        | The line is about none of these.                | (never)                                                                                       |
+| `request`     | Asking this NPC for work or help.               | the addressed NPC is the giver and the task was never offered, or its offer was refused       |
+| `accept`      | Answering a pending offer: yes.                 | the addressed NPC is the giver and an offer stands                                            |
+| `decline`     | Answering a pending offer: no.                  | the addressed NPC is the giver and an unrefused offer stands                                  |
+| `deliver`     | Passing the carried message to its recipient.   | the task is assigned, undelivered, before its outcome, and the addressed NPC is its recipient |
+| `report_done` | Telling the giver the job is done.              | the addressed NPC is the giver, the task is assigned or delivered, and no claim was made      |
+| `abandon`     | Telling the giver you cannot or will not do it. | the addressed NPC is the giver and the task is assigned (not yet delivered)                   |
+
+The engine acts on a choice only at or above `TASK_THRESHOLD` (0.80) and only
+when the line is spoken to exactly one person. The intent input carries a small
+`tasks` block (a pending offer from a person present; an active task whose giver
+or recipient is a person present) so Jev can judge; it is empty otherwise.
+`is_task_request_input` phrase matching no longer decides anything about tasks.
+
+**Deadline and outcome.** The authored task has a deadline: the authored outcome
+event. For the Letter Office task a letter for the Connollys arrives at the
+Letter Office at 08:00 on the day after the task is taken on. The world pump
+(`advance_world`) makes it happen deterministically once the game clock passes
+that time, whether the player is there or not and across save and resume, and
+checks the truth against what the player did: delivered, `Completed` (verified);
+claimed done but never delivered, `Failed`; never delivered and no claim,
+`Abandoned { Expired }`.
+
+**Quitting.** The player quits by telling the giver (`abandon`), giving
+`Abandoned { Quit }`. There is no new UI.
+
+**Per-NPC knowledge (D6).** The ledger keeps the true state. Each NPC's dialogue
+input carries only what that NPC could know, as plain sentences the engine
+writes in an existing field, `thisMoment.theStranger` (no new dialogue field).
+Knowledge is modelled as gossip knowledge is: a record of who knows which fact,
+learned when and from whom (the player, or witnessed at the outcome).
+
+- The giver knows they asked and the answer ("The stranger agreed to tell Peig
+  Hannigan ...").
+- The recipient knows only after delivery: "The stranger told you Róisín
+  Connolly asks you to hold any letter for the Connollys until she calls for
+  it."
+- When the player claims done, the giver is told only that the stranger says it
+  is done and that she has no way yet to know if that is so, whether or not it
+  is true.
+- At the outcome the truth is checked and the giver learns it (a simplification
+  the owner approved: she learns when the letter arrives, as if she had called at
+  the office). Delivered: "Peig held the letter as you asked; the stranger kept
+  their word." Not delivered after a claim: "The letter wasn't held; the
+  stranger's word was false." Never brought: "The stranger never brought your
+  message to Peig." The recipient, if told, learns: "A letter came for the
+  Connollys; you're holding it for Róisín."
+- Lying has no lasting mechanic beyond her knowing and being able to say so.
+
+**Authored data (D11).** The mod's `task` gains `id`, `recipient` (an NPC id) and
+an `outcome` block (when, and the four sentences above), replacing the prose
+states. The task text still names the recipient. Loading the mod fails when the
+giver or recipient id does not exist, or the task text does not mention the
+recipient's name.
+
+**Persistence and events.** The ledger (`PlayerProgress`) carries the authored
+task, each task's lifecycle and the per-NPC knowledge, and is in every save
+snapshot (save format 8; saves written at format 7 or earlier load with no
+authored task changes and are given the mod's). Each change is committed with the
+turn that caused it, journaled as the task's post-state, and published as one
+`PlayerTaskTransitioned` event carrying the transition (`PlayerTaskOffered`,
+`PlayerTaskDeclined`, `PlayerTaskAssigned`, `PlayerTaskDelivered`,
+`PlayerTaskReportedDone`, `PlayerTaskAbandoned`, `PlayerTaskVerified`,
+`PlayerTaskExpired`, `PlayerTaskFalseClaim`). The outcome, which is a function of
+the clock and the ledger, is applied by the world pump and saved with the next
+turn's snapshot; replaying it is idempotent.
+
+**Tester view.** `/debug tasks` (unadvertised to players, allowed in production
+builds, like `/debug gossip`) shows the true state and each NPC's view.
 
 ## 1. Governing requirements and traceability
 
@@ -132,7 +222,7 @@ In scope for Milestone 6 (proposed):
 Out of scope (proposed):
 
 - Model-invented tasks, open-ended work, rewards, wages, inventory, reputation,
-  deadlines and failure by timeout (see D7 for the one timing question).
+  deadlines and failure by timeout (D4 decided a deadline and failure states).
 - More than one active task, task chains, and tasks for any NPC other than the giver.
 - A task user interface beyond what a tester needs to read state (D9).
 - Hiring, pay and employer state for work referrals (section 4).
@@ -345,27 +435,25 @@ for the design (owner direction, 2026-10-04).
 | #1890 (Peig, grounded referral replaced by fallback) | The raw log showed a correct authored referral; delivered text was the generic fallback.                                                                                                          | Contract-compliant behaviour is the raw reply. The replacement mechanism is gone (C13). Residual risk is referral grounding quality on the Endpoint, unmeasured (4.2).                                                                                                                                                                                                                                                                                                                             |
 | #1900 (Sean Ruadh Kelly present, fallback)           | An in-character request at Murphy's Farm produced the fallback although Siobhan was co-located.                                                                                                   | Same as #1890. Siobhan does not exist in the canonical three-NPC world, so the reproduction is a desktop-world case; its tiny-world analogue is D10.                                                                                                                                                                                                                                                                                                                                               |
 
-## 6. Open decisions for the owner
+## 6. Decisions
 
-**None of these is decided.** Each lists options and a recommendation; the
-recommendation is a proposal only. Implementation of #2308 should not start on any
-decision it depends on until the owner records an answer. Decisions needed before
-issue #2308 can be built: D1, D2, D3, D4, D5, D6, D11 (the recipient field and AC-6
-depend on D11). The rest can follow.
+Decided by the owner on 2026-11-29 (D1 to D6, D11). The options and the original
+recommendations are in this file's history. D7 to D10 were not put to the owner;
+how each was resolved while building #2308 is stated, and each can be reopened.
 
-| Id  | Decision                                                                                  | Options                                                                                                                                                                                                                                                                                     | Recommendation (not decided)                                                                                                                                                                                                           |
-| --- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | How does the engine recognise that the player is asking the giver for work or help?       | (a) Add a decision to the intent Endpoint (validated with a confidence threshold). (b) Keep the fixed English phrase list (`is_task_request_input`). (c) No recognition: the giver offers the task to anyone who speaks to them at the site, once.                                          | (a). (b) is wording-matching on an English list and cannot match paraphrases, as the scripted P6-06 line shows (2.2 item 8). (c) is the cheapest and a fair fallback if the owner wants no Endpoint change. (a) is an Endpoint change. |
-| D2  | How is acceptance established?                                                            | (a) No acceptance step; the offer assigns it. (b) A validated accept/decline classification of the player's next line to the giver. (c) A phrase list. (d) An explicit app control.                                                                                                         | (b). The spec and P6-06 step 2 say "agree", and (a) would assign tasks the player never agreed to. (a) is simplest if the owner treats "she asks, you carry on" as agreement.                                                          |
-| D3  | What counts as delivering the message (the completion action)?                            | (a) Any committed conversation turn with the recipient at the site while `InProgress`. (b) A validated "delivers the task message" classification of the player's line to the recipient, with the recipient present. (c) A keyword match on the player's line. (d) An explicit app control. | (b). (a) lets "hello" complete it, which contradicts "through the intended world action"; (c) is wording-matching. (a) is acceptable if the owner prefers the player simply speaking to Peig to be the intended act.                   |
-| D4  | What happens if the player declines, or leaves without answering?                         | (a) `Declined` is terminal; the giver may offer again later. (b) `Declined` is terminal and permanent for the proof. (c) Leaving and returning re-offers while unaccepted; no `Declined` state.                                                                                             | (c) for the proof: fewest states, repeatable. Decide whether re-offer after an explicit decline is allowed in the full game separately.                                                                                                |
-| D5  | Can the player cancel, and is there a cancellation state?                                 | (a) No cancel in Milestone 6; the task stays until completed. (b) An explicit abandon request, validated like acceptance, giving `Cancelled`. (c) The giver can release it.                                                                                                                 | (a). Spec G2 asks only for assignment, progress and completion. Cancel is the owner's product question; it adds a classification and a state. Phase 6 test case P6-06 has no cancel step.                                              |
-| D6  | How does dialogue learn task state?                                                       | (a) Deterministic sentences in existing fields (`knows`, `theStranger`). (b) A new dedicated input field. (c) The model infers it from the transcript.                                                                                                                                      | (a). It follows the memory and gossip pattern (C15) and needs no schema change. (b) needs an Endpoint change and a frozen-order review. (c) is the failure mode the vision warns against and is not recommended.                       |
-| D7  | Does the task have any timing (deadline, "before midday", waiting for the recipient)?     | (a) None. (b) A single "recipient must be at the site" precondition only, which the schedule already gives (Peig is at the Letter Office at 10:00 and 15:00). (c) A deadline and a failure state.                                                                                           | (b). (c) adds a `Failed` state and time pressure with no spec requirement.                                                                                                                                                             |
-| D8  | What happens to the desktop-era `assigned_task` path and text-overlap progression?        | (a) Keep dormant, unused by the phone path, and do not extend it. (b) Remove it with the follow-up. (c) Adapt it as the producer of the authored task.                                                                                                                                      | (a) now, (b) after #2308 passes. (c) is the "restore old behaviour" the owner ruled out. Also decide the kill switch.                                                                                                                  |
-| D9  | How visible is a task to the player and the tester?                                       | (a) Tester-only: `/debug tasks` and the debug snapshot. (b) Also a line in the transcript when a state changes. (c) A task entry in the player UI.                                                                                                                                          | (a) for #2308; the product spec asks for no player task UI. (b) and (c) are product decisions.                                                                                                                                         |
-| D10 | In the tiny world, is a worker-seeking referral in scope, and what is its correct answer? | (a) Out of scope for Milestone 6; add a referral grounding check to the NPC-dialogue quality gate later. (b) In scope: a Phase 6 side check that a work question gets a grounded or honest answer and no task. (c) Add a work-offering NPC to the tiny world.                               | (b), measured, not guarded. (c) conflicts with the "no extra NPCs" rule (G8) and needs an owner exception.                                                                                                                             |
-| D11 | Who is the recipient of the message: is Peig named in authored data or derived?           | (a) Authored field `recipient` (3.2). (b) Keep deriving from the description text as the sheet test does today.                                                                                                                                                                             | (a). A derived recipient makes engine behaviour depend on prose.                                                                                                                                                                       |
+| Id  | Decision                                                                            | Decided (2026-11-29)                                                                                                                                                                                                                                                                                                                                             |
+| --- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | How does the engine recognise that the player is asking the giver for work or help? | The intent Endpoint gains a `task` decision (choice `request`), validated with a confidence threshold. No phrase matching.                                                                                                                                                                                                                                       |
+| D2  | How is acceptance established?                                                      | The same `task` decision: `accept` or `decline`, valid only with a pending offer from the addressed NPC.                                                                                                                                                                                                                                                         |
+| D3  | What counts as delivering the message (the completion action)?                      | The `task` decision `deliver`, valid only when the player holds the task and addresses its recipient. Completion is not the delivery: it is the verified outcome (section 0). The player's `report_done` to the giver is a claim the giver cannot yet check.                                                                                                     |
+| D4  | What happens if the player declines, or leaves without answering?                   | Decline lets the offer lapse (it stands, refused); the giver may offer again later; it is not abandoned. The task has an authored deadline and terminal states (`Completed`, `Abandoned { Expired \| Quit }`, `Failed`); for the Letter Office task the deadline is the authored outcome event at 08:00 the next day. Leaving without answering changes nothing. |
+| D5  | Can the player cancel, and is there a cancellation state?                           | Yes, by telling the giver (`abandon`): `Abandoned { Quit }`. No new UI.                                                                                                                                                                                                                                                                                          |
+| D6  | How does dialogue learn task state?                                                 | Engine-written plain sentences in an existing field, carrying only what that NPC could know (section 0). The field is `thisMoment.theStranger`, recorded in [npc-dialogue-prompt.md](npc-dialogue-prompt.md). No new dialogue schema field.                                                                                                                      |
+| D7  | Does the task have any timing?                                                      | Yes, by D4: a deadline and failure states. Supersedes the recommendation.                                                                                                                                                                                                                                                                                        |
+| D8  | What happens to the desktop-era `assigned_task` path and text-overlap progression?  | Not put to the owner. Kept dormant and unextended, except that the phrase-matched gate for tasks (`is_task_request_input`) is removed from the new path; the authored task is created only by the lifecycle above.                                                                                                                                               |
+| D9  | How visible is a task to the player and the tester?                                 | Tester-only: `/debug tasks`, and the task events in the chronicle and debug snapshot. No player task UI.                                                                                                                                                                                                                                                         |
+| D10 | In the tiny world, is a worker-seeking referral in scope?                           | Not put to the owner. Out of scope for #2308; a referral never creates a task or an offer (section 4.1 stands).                                                                                                                                                                                                                                                  |
+| D11 | Who is the recipient of the message: is Peig named in authored data or derived?     | An authored `recipient` field (an NPC id). The task text still names her; the mod load validates that the giver and recipient ids exist and that the text mentions the recipient's name, failing the load otherwise.                                                                                                                                             |
 
 ## 7. Proposed acceptance criteria and proof methods for #2308
 
