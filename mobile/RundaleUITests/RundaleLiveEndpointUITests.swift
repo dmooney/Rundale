@@ -349,6 +349,116 @@ final class RundaleLiveEndpointUITests: RundaleUITestCase {
         hold(8)
     }
 
+    /// The authored task (#2308), live, paced for a recording. Róisín offers an
+    /// errand; the player takes it on, relaunches, gives Peig the message,
+    /// tells Róisín it is done (she cannot yet know), and waits for the letter
+    /// that arrives at 08:00 the next day. Each step is the deployed
+    /// `rundale-intent` Endpoint's `task` answer acted on by the engine, shown
+    /// by `/debug tasks`. A live answer can miss, so each line has a rephrasing
+    /// and the test reports the state it reached.
+    func test10LiveTheTaskIsOfferedTakenOnDeliveredAndVerified() throws {
+        try launch(reset: true)
+        waitForInitialScene()
+        hold(3)
+        goToTheCottage()
+        hold(3)
+
+        showTasks(expecting: "(no tasks)", hold: 4)
+        say(
+            ["Róisín, is there anything I can do for you?", "Róisín, do you need a hand with anything?"],
+            tasksShow: "[offered]"
+        )
+        say(
+            ["Aye, Róisín, I will tell her for you.", "Yes, Róisín, I will do that for you."],
+            tasksShow: "[assigned]"
+        )
+
+        // The save keeps it across a relaunch.
+        app.terminate()
+        try launch(reset: false)
+        hold(3)
+        showTasks(expecting: "[assigned]", hold: 5)
+
+        // Peig keeps the Letter Office from ten.
+        _ = submit("go to Kilteevan Village")
+        XCTAssertTrue(waitForTranscriptText("A muddy road runs between low stone walls", timeout: 15))
+        _ = submit("go to Letter Office")
+        XCTAssertTrue(waitForTranscriptText("A narrow counter, pigeonholes of folded paper", timeout: 15))
+        for _ in 0..<12 where !peigIsHere() {
+            _ = submit("/wait 30")
+            hold(1)
+        }
+        XCTAssertTrue(peigIsHere(), "Peig is at the Letter Office")
+        hold(3)
+        say(
+            [
+                "Peig, Róisín Connolly asks you to hold any letter that comes for the Connollys until she calls for it.",
+                "Peig, I have a message from Róisín: she would like you to keep any letters for the Connollys until she calls for them."
+            ],
+            tasksShow: "[delivered]"
+        )
+
+        // Back at the cottage the claim is only a claim.
+        _ = submit("go to Kilteevan Village")
+        XCTAssertTrue(waitForTranscriptText("A muddy road runs between low stone walls", timeout: 15))
+        goToTheCottage()
+        say(
+            ["Róisín, I told Peig, it's done.", "Róisín, I passed your message on to Peig, as you asked."],
+            tasksShow: "player claimed done"
+        )
+
+        // The letter comes at 08:00 the next day.
+        for _ in 0..<12 { _ = submit("/wait 120") }
+        showTasks(expecting: "[completed]", hold: 8)
+        say(["Róisín, any word from the Letter Office?"], tasksShow: nil)
+        hold(8)
+    }
+
+    /// Sends one of `lines` to the people present until `/debug tasks` shows
+    /// `state`; the reply streams first. With no `state`, one line is sent and
+    /// a reply awaited.
+    private func say(_ lines: [String], tasksShow state: String?) {
+        for line in lines {
+            let replies = app.transcriptRows().filter { $0.kind == "npc_dialogue" && $0.state == "committed" }.count
+            _ = submit(line)
+            XCTAssertTrue(
+                waitForCommittedReplies(replies + 1, timeout: 90),
+                "An accepted live reply to \(line)"
+            )
+            XCTAssertTrue(app.buttons["composer.send"].waitForExistence(timeout: 8))
+            hold(5)
+            guard let state else { return }
+            if showTasks(expecting: state, hold: 5, fail: false) { return }
+        }
+        XCTFail("`/debug tasks` never showed \(state ?? "")")
+    }
+
+    @discardableResult
+    private func showTasks(expecting text: String, hold seconds: TimeInterval, fail: Bool = true) -> Bool {
+        let matching = { self.app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", text)).count }
+        let before = matching()
+        _ = submit("/debug tasks")
+        let deadline = Date().addingTimeInterval(15)
+        while matching() <= before, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        let seen = matching() > before
+        if fail { XCTAssertTrue(seen, "`/debug tasks` shows \(text)") }
+        hold(seconds)
+        return seen
+    }
+
+    /// Whether `/people` now names Peig, read as a new row saying so.
+    private func peigIsHere() -> Bool {
+        let keeper = { self.app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Letter-office keeper'")).count }
+        let before = keeper()
+        _ = submit("/people")
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        return keeper() > before
+    }
+
     private func waitForCommittedReplies(_ count: Int, timeout: TimeInterval = 60) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {

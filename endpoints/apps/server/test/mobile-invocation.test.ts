@@ -454,11 +454,16 @@ describe("mobile invocation authentication", () => {
       recipient: choice("no_one"),
       mentioned: { p1: 0.1 },
       atmosphere: choice("none"),
+      task: choice("none"),
     };
     expect(validateOutput(answer)).toBe(true);
     const { recipient: _recipient, ...withoutRecipient } = answer;
     void _recipient;
     expect(validateOutput(withoutRecipient)).toBe(false);
+    const { task: _task, ...withoutTask } = answer;
+    void _task;
+    expect(validateOutput(withoutTask)).toBe(false);
+    expect(validateOutput({ ...answer, task: choice("report_done") })).toBe(true);
     expect(validateOutput({ ...answer, action: { choice: "move" } })).toBe(false);
     expect(validateOutput({ ...answer, extra: true })).toBe(false);
   });
