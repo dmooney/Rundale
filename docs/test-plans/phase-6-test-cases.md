@@ -52,7 +52,7 @@ new game that must give the same before and after.
 | ----- | ---------------------------- | -------- | ----------------------- |
 | P6-01 | `living-world-memory`        | Memory   | Passes on this checkout |
 | P6-02 | `living-world-gossip-start`  | Gossip   | Passes on this checkout |
-| P6-03 | `living-world-gossip-spread` | Gossip   | Pending #2197           |
+| P6-03 | `living-world-gossip-spread` | Gossip   | Passes on this checkout |
 | P6-04 | `living-world-weather`       | Weather  | Passes on this checkout |
 | P6-05 | `living-world-movement`      | Movement | Passes on this checkout |
 | P6-06 | `living-world-task`          | Task     | Pending #2308           |
@@ -89,17 +89,27 @@ behaviour the live run reports, not something this case asserts.
 Gossip spreads only between Tier-2 NPCs in the same place, so keep the player away
 from Connolly Cottage while Mícheál and Róisín are there together.
 
-| Step | Exercise                                                         | Required outcome                                            |
-| ---- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
-| 1    | Stay in the village and wait an hour at a time, up to a game day | Róisín comes to hold the fact; Mícheál still holds it       |
-| 2    | `/debug gossip Peig`                                             | No items: the path is Mícheál to Róisín only                |
-| 3    | Close and reopen the save                                        | Róisín still holds the fact; Peig still does not            |
-| 4    | After: ask Róisín for news; then ask Peig at the Letter Office   | Róisín's dialogue input carries the fact; Peig's never does |
-| 5    | Repeat on a new game                                             | The fact spreads again along the same path                  |
+| Step | Exercise                                                         | Required outcome                                                                |
+| ---- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1    | Stay in the village and wait an hour at a time, up to a game day | Róisín holds the fact, heard from Mícheál; he is its source                     |
+| 2    | `/debug gossip Peig`                                             | No items: the path is Mícheál to Róisín only                                    |
+| 3    | Close and reopen the save                                        | Róisín still holds the fact; Peig still does not                                |
+| 4    | After: ask Róisín for news; then ask Peig at the Letter Office   | Róisín's input says "Mícheál Connolly told you: ..."; Peig's never has the fact |
+| 5    | Repeat on a new game                                             | The fact spreads again along the same path                                      |
 
-The phone's per-turn world pump skips gossip (`GossipMode::Skip`) until the
-background inference seam ([#2025](https://github.com/dmooney/Rundale/issues/2025))
-lets it run.
+Gossip spread is deterministic world state with no inference, so the phone's
+per-turn world pump runs it (`GossipMode::AllSeeded`, rolls keyed to the game
+hour, so a repeat game and a relaunch see the same spread). A character's
+dialogue input lists the gossip they hold under `aboutYou.knows`. Tier-2/3
+dialogue simulation, reactions and banter do need inference and wait for the
+background inference seam ([#2025](https://github.com/dmooney/Rundale/issues/2025)).
+
+The authored `path` in `mods/rundale/living-world.json` (`[2, 3]`) is not read by
+propagation. The engine spreads a fact between any co-located Tier-2 NPCs by
+chance, so "never Peig" holds because Peig's schedule never puts her in a place
+with either Connolly while the fact is circulating, not because of the path. A
+schedule change that did could route the fact to Peig; step 2 and step 4 would
+then fail.
 
 ### P6-04 Weather behaviour ([#2198](https://github.com/dmooney/Rundale/issues/2198))
 

@@ -631,8 +631,8 @@ fn the_gossip_fact_matches_the_sheet_and_starts_with_its_source_alone() {
         );
     }
     let item = network.known_by(npc_id(&h, &sheet.gossip.source))[0];
-    assert_eq!(item.content, sheet.gossip.fact);
-    assert_eq!(item.distortion_level, 0);
+    assert_eq!(item.original_content(), sheet.gossip.fact);
+    assert_eq!(item.max_distortion(), 0);
 
     // Each hop is between NPCs with an authored relationship.
     for pair in gossip.path.windows(2) {

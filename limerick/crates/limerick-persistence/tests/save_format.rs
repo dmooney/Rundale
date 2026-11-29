@@ -22,8 +22,14 @@
 //!   Seán and I am looking for work droving yearlings." and greeted Róisín:
 //!   five snapshots, four committed requests and 14 transcript events. Its
 //!   snapshots hold the name each NPC was told and no facts.
+//! - `format_6_save.db`: format 6, a real `limerick-mobile-ffi` save written
+//!   by the build before format 7: a new game on the canonical world, then
+//!   hours waited in the village until the authored gossip fact (the cattle
+//!   buyer) had spread from Mícheál to Róisín. Its gossip item is the old
+//!   shape: one shared `content` and `distortion_level`, and a `known_by`
+//!   set of Mícheál (NPC 2) and Róisín (NPC 3).
 //! - `future_format_unknown_event_save.db`: the format 2 save as a newer
-//!   build would leave it: stamped format 7 (6 before format 6 shipped, 5
+//!   build would leave it: stamped format 8 (7 before format 7 shipped, 6 before format 6, 5
 //!   before format 5, 4 before format 4), an extra `harvest_festivals` table, a latest
 //!   snapshot with a field this build does not know (`harvest_moon`) and a
 //!   content identity (`rundale` 1.1.0), and a transcript event of a kind
@@ -201,6 +207,50 @@ fn the_format_5_save_keeps_names_and_has_no_player_facts() {
     );
 }
 
+/// A format 6 save opens and is restamped, and its gossip, stored as one
+/// shared wording and a `known_by` set, comes back as a record per knower:
+/// Mícheál (the source) with no teller, Róisín told by Mícheál, both with the
+/// shared wording. Format 7 added who told whom, which format 6 never
+/// recorded, so the teller is reconstructed as the source.
+#[test]
+fn the_format_6_save_migrates_its_gossip_to_per_knower_records() {
+    let (_dir, path) = copy_of("format_6_save.db");
+    let inspection = inspect_save(&path).unwrap();
+    assert_eq!(inspection.format_version, 6);
+    assert!(inspection.needs_migration());
+
+    let db = Database::open(&path).unwrap();
+    let branch = db.list_branches().unwrap().remove(0);
+    let recovery = db
+        .load_recovery_data(branch.id)
+        .unwrap()
+        .expect("a snapshot");
+    drop(db);
+    assert_eq!(user_version(&path), SAVE_FORMAT_VERSION);
+
+    let mut world = limerick_world::WorldState::new();
+    let mut npcs = limerick_npc::manager::NpcManager::new();
+    recovery.snapshot.restore(&mut world, &mut npcs);
+    let items = world.gossip_network.all_items();
+    assert_eq!(items.len(), 1);
+    let item = items[0];
+    assert!(item.original_content().contains("cattle buyer"));
+    let source = item.knowledge_of(limerick_types::NpcId(2)).unwrap();
+    let roisin = item.knowledge_of(limerick_types::NpcId(3)).unwrap();
+    assert_eq!(source.heard_from, None);
+    assert_eq!(roisin.heard_from, Some(limerick_types::NpcId(2)));
+    assert_eq!(roisin.content, source.content);
+    assert_eq!(roisin.distortion_level, source.distortion_level);
+    assert!(item.knowledge_of(limerick_types::NpcId(1)).is_none());
+
+    // Saved again, the snapshot is in the format 7 shape.
+    let json = serde_json::to_string(&world.gossip_network).unwrap();
+    assert!(
+        json.contains("knowers") && !json.contains("known_by"),
+        "{json}"
+    );
+}
+
 #[test]
 fn the_format_2_save_keeps_its_turn_journal() {
     let (_dir, path) = copy_of("turn_journal_v2_save.db");
@@ -222,7 +272,7 @@ fn the_format_2_save_keeps_its_turn_journal() {
 fn a_newer_format_opens_unchanged_when_its_state_reads() {
     let (_dir, path) = copy_of("future_format_unknown_event_save.db");
     let inspection = inspect_save(&path).unwrap();
-    assert_eq!(inspection.format_version, 7);
+    assert_eq!(inspection.format_version, 8);
     assert!(!inspection.needs_migration());
     assert_eq!(
         inspection.branches[0]
@@ -243,7 +293,7 @@ fn a_newer_format_opens_unchanged_when_its_state_reads() {
         .collect();
     assert_eq!(unknown.len(), 1, "the unknown event is kept");
     drop(db);
-    assert_eq!(user_version(&path), 7, "a newer stamp is never lowered");
+    assert_eq!(user_version(&path), 8, "a newer stamp is never lowered");
     let conn = Connection::open(&path).unwrap();
     let festivals: i64 = conn
         .query_row("SELECT COUNT(*) FROM harvest_festivals", [], |row| {

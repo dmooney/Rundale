@@ -598,9 +598,22 @@ fn debug_gossip(app: &DebugView<'_>, name: Option<&str>) -> Vec<String> {
             lines.push("  (no gossip known)".to_string());
         } else {
             for item in &items {
+                // Their own copy, and who told them.
+                let Some(knowledge) = item.knowledge_of(npc.id) else {
+                    continue;
+                };
+                let teller = match knowledge.heard_from {
+                    Some(teller) => format!(
+                        "heard from {}",
+                        app.npc_manager
+                            .get(teller)
+                            .map_or_else(|| format!("NPC#{}", teller.0), |npc| npc.name.clone())
+                    ),
+                    None => "the source".to_string(),
+                };
                 lines.push(format!(
-                    "  [id={}] \"{}\" (from NPC#{}, distortion={})",
-                    item.id, item.content, item.source.0, item.distortion_level
+                    "  [id={}] \"{}\" (from NPC#{}, {teller}, distortion={})",
+                    item.id, knowledge.content, item.source.0, knowledge.distortion_level
                 ));
             }
         }
@@ -616,10 +629,10 @@ fn debug_gossip(app: &DebugView<'_>, name: Option<&str>) -> Vec<String> {
                 lines.push(format!(
                     "  [id={}] \"{}\" (source=NPC#{}, known_by={}, distortion={})",
                     item.id,
-                    item.content,
+                    item.original_content(),
                     item.source.0,
-                    item.known_by.len(),
-                    item.distortion_level
+                    item.knowers.len(),
+                    item.max_distortion()
                 ));
             }
             if all_items.len() > 15 {
