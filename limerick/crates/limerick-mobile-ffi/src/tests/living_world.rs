@@ -211,19 +211,32 @@ mod gossip {
                 wait(&game, 60);
             }
             assert!(gossip_of(&game, "Mícheál").contains(CATTLE_BUYER));
+            assert!(gossip_of(&game, "Mícheál").contains("the source"));
+            assert!(
+                gossip_of(&game, "Róisín").contains("heard from Mícheál Connolly"),
+                "{}",
+                gossip_of(&game, "Róisín")
+            );
             assert!(gossip_of(&game, "Peig").contains("(0 items)"));
 
             game.relaunch();
             assert!(gossip_of(&game, "Róisín").contains(CATTLE_BUYER));
+            assert!(gossip_of(&game, "Róisín").contains("heard from Mícheál Connolly"));
             assert!(gossip_of(&game, "Peig").contains("(0 items)"));
 
             go(&game, "Connolly Cottage");
             let roisin = hear(&game, ROISIN, "Any news on the road?", "A buyer was about.");
+            // She heard it from Mícheál, and her input says so.
+            let knows = roisin["aboutYou"]["knows"].as_array().unwrap();
+            let told: Vec<_> = knows
+                .iter()
+                .filter_map(|line| line.as_str())
+                .filter(|line| line.contains(CATTLE_BUYER))
+                .collect();
+            assert_eq!(told.len(), 1, "run {run}: {knows:?}");
             assert!(
-                roisin["aboutYou"]["knows"]
-                    .to_string()
-                    .contains(CATTLE_BUYER),
-                "run {run}: Róisín's context carries the fact: {roisin}"
+                told[0].starts_with("Mícheál Connolly told you: "),
+                "run {run}: Róisín's context says who told her: {told:?}"
             );
             go(&game, "Letter Office");
             // Peig is in the village from 08:00 to 09:00, so how long the

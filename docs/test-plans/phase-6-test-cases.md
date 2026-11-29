@@ -89,13 +89,13 @@ behaviour the live run reports, not something this case asserts.
 Gossip spreads only between Tier-2 NPCs in the same place, so keep the player away
 from Connolly Cottage while Mícheál and Róisín are there together.
 
-| Step | Exercise                                                         | Required outcome                                            |
-| ---- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
-| 1    | Stay in the village and wait an hour at a time, up to a game day | Róisín comes to hold the fact; Mícheál still holds it       |
-| 2    | `/debug gossip Peig`                                             | No items: the path is Mícheál to Róisín only                |
-| 3    | Close and reopen the save                                        | Róisín still holds the fact; Peig still does not            |
-| 4    | After: ask Róisín for news; then ask Peig at the Letter Office   | Róisín's dialogue input carries the fact; Peig's never does |
-| 5    | Repeat on a new game                                             | The fact spreads again along the same path                  |
+| Step | Exercise                                                         | Required outcome                                                                |
+| ---- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1    | Stay in the village and wait an hour at a time, up to a game day | Róisín holds the fact, heard from Mícheál; he is its source                     |
+| 2    | `/debug gossip Peig`                                             | No items: the path is Mícheál to Róisín only                                    |
+| 3    | Close and reopen the save                                        | Róisín still holds the fact; Peig still does not                                |
+| 4    | After: ask Róisín for news; then ask Peig at the Letter Office   | Róisín's input says "Mícheál Connolly told you: ..."; Peig's never has the fact |
+| 5    | Repeat on a new game                                             | The fact spreads again along the same path                                      |
 
 Gossip spread is deterministic world state with no inference, so the phone's
 per-turn world pump runs it (`GossipMode::AllSeeded`, rolls keyed to the game

@@ -448,7 +448,8 @@ fn about_you(
                     .gossip_network
                     .recent_known_by(speaker.id, MAX_LIST_ENTRIES)
                     .into_iter()
-                    .map(|item| item.content.clone()),
+                    .filter_map(|item| item.knowledge_of(speaker.id))
+                    .map(|knowledge| rumour_line(npc_manager, knowledge)),
             )
             .take(MAX_LIST_ENTRIES)
             .collect(),
@@ -463,6 +464,20 @@ fn about_you(
                     .collect()
             })
             .unwrap_or_default(),
+    }
+}
+
+/// One rumour as a line of `aboutYou.knows`: the speaker's own copy of the
+/// wording, with who told them when they were told ("Róisín Connolly told
+/// you: ..."). A rumour from someone no longer in the world reads "You
+/// heard: ...", and the source's own rumour is the plain wording.
+fn rumour_line(npc_manager: &NpcManager, knowledge: &limerick_types::Knowledge) -> String {
+    match knowledge.heard_from {
+        Some(teller) => match npc_manager.get(teller) {
+            Some(teller) => format!("{} told you: {}", teller.name, knowledge.content),
+            None => format!("You heard: {}", knowledge.content),
+        },
+        None => knowledge.content.clone(),
     }
 }
 
@@ -838,6 +853,53 @@ mod tests {
         assert_eq!(
             knows_of(2),
             ["authored 0", "authored 1", "newer rumour", "older rumour"]
+        );
+    }
+
+    /// A speaker who is the source of one rumour, was told one by a teller
+    /// in the world, and was told one by someone no longer in it: each reads
+    /// in its own form, newest first, after the authored line.
+    #[test]
+    fn knows_says_who_told_the_speaker_and_falls_back_when_the_teller_is_gone() {
+        let mut manager = NpcManager::new();
+        let mut speaker = Npc::new_test_npc();
+        speaker.id = NpcId(5);
+        speaker.knowledge = vec!["authored".to_string()];
+        manager.add_npc(speaker);
+        let mut teller = Npc::new_test_npc();
+        teller.id = NpcId(7);
+        teller.name = "Peig Hannigan".to_string();
+        manager.add_npc(teller);
+
+        let knowledge = |heard_from: Option<u32>, content: &str| serde_json::json!({"heard_from": heard_from, "content": content, "distortion_level": 0});
+        let item = |id: u32, source: u32, hour: u32, speaker_knows: serde_json::Value| {
+            serde_json::json!({
+                "id": id, "source": source,
+                "timestamp": format!("1820-03-19T{hour:02}:00:00Z"),
+                "knowers": { "5": speaker_knows },
+            })
+        };
+        let network: limerick_types::GossipNetwork = serde_json::from_value(serde_json::json!({
+            "items": [
+                item(0, 5, 9, knowledge(None, "my own news")),
+                item(1, 7, 12, knowledge(Some(7), "the rent is up")),
+                item(2, 99, 15, knowledge(Some(99), "a cow is missing")),
+            ],
+            "next_id": 3,
+        }))
+        .unwrap();
+        let mut world = WorldState::new();
+        world.gossip_network = network;
+        let speaker = manager.get(NpcId(5)).unwrap();
+        let knows = about_you(&world, &manager, &DialogueContext::default(), speaker).knows;
+        assert_eq!(
+            knows,
+            [
+                "authored",
+                "You heard: a cow is missing",
+                "Peig Hannigan told you: the rent is up",
+                "my own news",
+            ]
         );
     }
 
