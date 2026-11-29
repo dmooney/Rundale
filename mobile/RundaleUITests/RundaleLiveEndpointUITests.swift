@@ -381,7 +381,7 @@ final class RundaleLiveEndpointUITests: RundaleUITestCase {
 
         // Peig keeps the Letter Office from ten.
         _ = submit("go to Kilteevan Village")
-        XCTAssertTrue(waitForTranscriptText("A muddy road runs between low stone walls", timeout: 15))
+        XCTAssertTrue(waitForPlace("Kilteevan Village"))
         _ = submit("go to Letter Office")
         XCTAssertTrue(waitForTranscriptText("A narrow counter, pigeonholes of folded paper", timeout: 15))
         for _ in 0..<12 where !peigIsHere() {
@@ -400,8 +400,9 @@ final class RundaleLiveEndpointUITests: RundaleUITestCase {
 
         // Back at the cottage the claim is only a claim.
         _ = submit("go to Kilteevan Village")
-        XCTAssertTrue(waitForTranscriptText("A muddy road runs between low stone walls", timeout: 15))
-        goToTheCottage()
+        XCTAssertTrue(waitForPlace("Kilteevan Village"))
+        _ = submit("go to Connolly Cottage")
+        XCTAssertTrue(waitForPlace("Connolly Cottage"))
         say(
             ["Róisín, I told Peig, it's done.", "Róisín, I passed your message on to Peig, as you asked."],
             tasksShow: "player claimed done"
@@ -435,15 +436,16 @@ final class RundaleLiveEndpointUITests: RundaleUITestCase {
 
     @discardableResult
     private func showTasks(expecting text: String, hold seconds: TimeInterval, fail: Bool = true) -> Bool {
-        let matching = { self.app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", text)).count }
-        let before = matching()
+        // The app's own transcript record is not lazy, so a new `/debug tasks`
+        // answer is the next row naming the view, whatever scrolled away.
+        let views = { self.app.transcriptRows().filter { $0.text.contains("[DEBUG TASKS]") } }
+        let before = views().count
         _ = submit("/debug tasks")
         let deadline = Date().addingTimeInterval(15)
-        while matching() <= before, Date() < deadline {
+        while views().count <= before, Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
-        let seen = matching() > before
+        let seen = views().count > before && (views().last?.text.contains(text) ?? false)
         if fail { XCTAssertTrue(seen, "`/debug tasks` shows \(text)") }
         hold(seconds)
         return seen
@@ -451,8 +453,7 @@ final class RundaleLiveEndpointUITests: RundaleUITestCase {
 
     /// Whether `/people` now names Peig, read as a new row saying so.
     private func peigIsHere() -> Bool {
-        let keeper = { self.app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS 'Letter-office keeper'")).count }
+        let keeper = { self.app.transcriptRows().filter { $0.text.contains("Letter-office keeper") }.count }
         let before = keeper()
         _ = submit("/people")
         RunLoop.current.run(until: Date().addingTimeInterval(3))
@@ -496,6 +497,12 @@ final class RundaleLiveEndpointUITests: RundaleUITestCase {
     }
 
     /// The engine's opening scene on the canonical world.
+    private func waitForPlace(_ name: String) -> Bool {
+        app.otherElements.matching(NSPredicate(
+            format: "identifier == 'status.header' AND label CONTAINS %@", name
+        )).firstMatch.waitForExistence(timeout: 15)
+    }
+
     private func waitForInitialScene() {
         XCTAssertTrue(waitForTranscriptText("A muddy road runs between low stone walls", timeout: 15))
         XCTAssertTrue(app.otherElements["status.header"].waitForExistence(timeout: 3))
