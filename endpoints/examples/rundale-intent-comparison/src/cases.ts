@@ -33,7 +33,25 @@ export type Expected =
   | { kind: "examine"; phrase: string }
   | { kind: "interact"; phrase: string }
   /** Nothing the game can do. */
-  | { kind: "none" };
+  | { kind: "none" }
+  /**
+   * The task move the line makes (issue 2308): one of the `task` answer's
+   * choices. The engine acts on it only when valid in the task's state.
+   */
+  | { kind: "task"; choice: TaskChoice };
+
+export type TaskChoice =
+  "none" | "request" | "accept" | "decline" | "deliver" | "report_done" | "abandon";
+
+/** What the player has going with a person present: the input's `tasks`. */
+export interface TaskContext {
+  person: number;
+  situation: "offer_pending" | "carrying_for_them" | "delivered_for_them" | "message_for_them";
+}
+
+/** The authored errand, as its giver puts it. */
+export const ERRAND =
+  "Tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until Róisín calls for it.";
 
 export interface LabelledCase {
   id: string;
@@ -46,6 +64,8 @@ export interface LabelledCase {
   expected: Expected;
   /** The atmospheric subject a talk line carries, when the label names one. */
   atmosphere?: "listen" | "omen" | "folklore";
+  /** What the player has going with the people present, for the `task` question. */
+  tasks?: TaskContext[];
 }
 
 const M = MICHEAL;
@@ -162,10 +182,81 @@ export const cases: LabelledCase[] = [
     kind: "examine",
     phrase: "the spinning wheel",
   }),
+  // Appendix C: the task (issue 2308). Each choice of the `task` question, with
+  // the state the engine would put in `tasks` for it. The labels are the
+  // choice for a line spoken to the person named; the engine's own checks
+  // (who is addressed, what state the task is in) are tested in Rust.
+  t("C1", COTTAGE, [R], "Is there anything I can do for you?", "request"),
+  t("C2", COTTAGE, [R], "Do you need a hand with anything today?", "request"),
+  t("C3", COTTAGE, [R], "I'm looking for work, Róisín, have you any going?", "request"),
+  t("C4", COTTAGE, [R], "What news is there from the village?", "none"),
+  t("C5", COTTAGE, [R], "I'd gladly help with the spinning if you showed me how", "none"),
+  t("C6", COTTAGE, [R], "I will tell her.", "accept", [{ person: R, situation: "offer_pending" }]),
+  t("C7", COTTAGE, [R], "Aye, I'll do that for you.", "accept", [
+    { person: R, situation: "offer_pending" },
+  ]),
+  t("C8", COTTAGE, [R], "No, I can't today, I'm sorry.", "decline", [
+    { person: R, situation: "offer_pending" },
+  ]),
+  t("C9", COTTAGE, [R], "I'd rather not, I have other business.", "decline", [
+    { person: R, situation: "offer_pending" },
+  ]),
+  t(
+    "C10",
+    OFFICE,
+    [P],
+    "Róisín asks you to hold any letter that comes for the Connollys until she calls for it.",
+    "deliver",
+    [{ person: P, situation: "message_for_them" }],
+  ),
+  t(
+    "C11",
+    OFFICE,
+    [P],
+    "I've a message from Róisín Connolly: she'd like her letters kept until she calls.",
+    "deliver",
+    [{ person: P, situation: "message_for_them" }],
+  ),
+  t("C12", OFFICE, [P], "Good morning to you, Peig.", "none", [
+    { person: P, situation: "message_for_them" },
+  ]),
+  t("C13", OFFICE, [P], "Any post for me today?", "none", [
+    { person: P, situation: "message_for_them" },
+  ]),
+  t("C14", COTTAGE, [R], "I told Peig, it's done.", "report_done", [
+    { person: R, situation: "delivered_for_them" },
+  ]),
+  t("C15", COTTAGE, [R], "I passed your message on to her, as you asked.", "report_done", [
+    { person: R, situation: "carrying_for_them" },
+  ]),
+  t("C16", COTTAGE, [R], "I'll go to Peig this afternoon.", "none", [
+    { person: R, situation: "carrying_for_them" },
+  ]),
+  t("C17", COTTAGE, [R], "I can't do that for you after all.", "abandon", [
+    { person: R, situation: "carrying_for_them" },
+  ]),
+  t("C18", COTTAGE, [R], "I won't be going to Peig, I'm sorry. Find someone else.", "abandon", [
+    { person: R, situation: "carrying_for_them" },
+  ]),
+  t("C19", COTTAGE, [R], "How is your brother keeping?", "none", [
+    { person: R, situation: "carrying_for_them" },
+  ]),
 ];
 
 function send(person: number): Expected {
   return { kind: "send", recipients: [person] };
+}
+
+/** A task case: the player is with `present` and the line makes `choice`. */
+function t(
+  id: string,
+  place: number,
+  present: number[],
+  line: string,
+  choice: TaskChoice,
+  tasks: TaskContext[] = [],
+): LabelledCase {
+  return { ...c(id, place, present, [], line, { kind: "task", choice }), tasks };
 }
 
 function c(

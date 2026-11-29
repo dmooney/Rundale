@@ -17,6 +17,8 @@ export type Outcome =
   | { kind: "examine"; phrase: string | null }
   | { kind: "interact"; phrase: string | null }
   | { kind: "none" }
+  /** The task move the engine would act on (issue 2308); "none" when unsure. */
+  | { kind: "task"; choice: string }
   | { kind: "failed" };
 
 interface ChoiceAnswer {
@@ -33,6 +35,32 @@ export interface DecisionOutput {
   destination?: ChoiceAnswer;
   target?: ChoiceAnswer;
   atmosphere?: ChoiceAnswer;
+  /** The task move (issue 2308). */
+  task?: ChoiceAnswer;
+}
+
+/** `TASK_THRESHOLD` in `limerick_core::intent_decision`. */
+export const TASK_THRESHOLD = 0.8;
+
+/**
+ * The task move the engine acts on: the `task` answer when it clears
+ * `TASK_THRESHOLD` and is one of the choices, otherwise none. A line that is
+ * not talk (a move, look, examine, interact or none) makes no task move.
+ */
+export function resolveTask(output: DecisionOutput | undefined): Outcome {
+  const answer = top(output?.task);
+  const known = ["request", "accept", "decline", "deliver", "report_done", "abandon"];
+  const action = top(output?.action);
+  if (action.choice !== undefined && action.choice !== "talk" && action.p >= 0.7) {
+    return { kind: "task", choice: "none" };
+  }
+  return {
+    kind: "task",
+    choice:
+      answer.choice !== undefined && known.includes(answer.choice) && answer.p >= TASK_THRESHOLD
+        ? answer.choice
+        : "none",
+  };
 }
 
 export interface Thresholds {
@@ -66,6 +94,7 @@ export function resolveInput(
   output: DecisionOutput | undefined,
   thresholds: Thresholds,
 ): Outcome {
+  if (item.expected.kind === "task") return resolveTask(output);
   if (output?.action === undefined) return resolveDecision(item, input, output, thresholds);
   const floor = thresholds.action ?? 0.7;
   const action = top(output.action);
@@ -300,6 +329,9 @@ export function score(expected: Expected, outcome: Outcome): Score {
         outcome.kind === expected.kind &&
         outcome.phrase !== null &&
         fold(outcome.phrase) === fold(expected.phrase);
+      break;
+    case "task":
+      correct = outcome.kind === "task" && outcome.choice === expected.choice;
       break;
     default:
       correct = outcome.kind === expected.kind;

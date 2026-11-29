@@ -22,11 +22,64 @@ function answer(choice: string, p = 0.95, mentioned: Record<string, number> = {}
 }
 
 describe("comparison input", () => {
-  it("covers Appendices A and B", () => {
+  it("covers Appendices A, B and C", () => {
     expect(cases.map((item) => item.id)).toEqual([
       ...Array.from({ length: 35 }, (_, index) => `A${index + 1}`),
       ...Array.from({ length: 20 }, (_, index) => `B${index + 1}`),
+      ...Array.from({ length: 19 }, (_, index) => `C${index + 1}`),
     ]);
+  });
+
+  it("labels every choice of the task question at least twice, and none of them wrongly", () => {
+    const labelled = cases.flatMap((item) =>
+      item.expected.kind === "task" ? [item.expected.choice] : [],
+    );
+    for (const choice of [
+      "none",
+      "request",
+      "accept",
+      "decline",
+      "deliver",
+      "report_done",
+      "abandon",
+    ]) {
+      expect(labelled.filter((label) => label === choice).length, choice).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it("offers the task only with the state the engine would put in `tasks`", () => {
+    const people = loadPeople(npcs);
+    expect(buildInput(byId("C1"), people).values.tasks).toEqual([]);
+    expect(buildInput(byId("C6"), people).values.tasks).toEqual([
+      {
+        person: "Róisín Connolly",
+        situation: "offer_pending",
+        errand: expect.stringContaining("Tell Peig Hannigan"),
+      },
+    ]);
+    expect(buildInput(byId("C10"), people).values.tasks[0]).toMatchObject({
+      person: "Peig Hannigan",
+      situation: "message_for_them",
+    });
+    expect(buildInput(byId("A1"), people).values.tasks).toEqual([]);
+  });
+
+  it("acts on a task answer only above the engine's threshold, and only for talk", () => {
+    const item = byId("C6");
+    const input = buildInput(item, loadPeople(npcs));
+    const answerOf = (choice: string, p: number, action = "talk"): DecisionOutput => ({
+      ...answer("p1"),
+      action: { choice: action, confidence: 0.99, probabilities: { [action]: 0.99 } },
+      task: { choice, confidence: p, probabilities: { [choice]: p } },
+    });
+    const resolve = (output: DecisionOutput) =>
+      resolveInput(item, input, output, startingThresholds);
+    expect(resolve(answerOf("accept", 0.8))).toEqual({ kind: "task", choice: "accept" });
+    expect(resolve(answerOf("accept", 0.79))).toEqual({ kind: "task", choice: "none" });
+    expect(resolve(answerOf("marry_her", 0.99))).toEqual({ kind: "task", choice: "none" });
+    expect(resolve(answerOf("accept", 0.99, "move"))).toEqual({ kind: "task", choice: "none" });
+    expect(score(item.expected, resolve(answerOf("accept", 0.9))).correct).toBe(true);
+    expect(score(item.expected, resolve(answerOf("decline", 0.9))).correct).toBe(false);
   });
 
   it("cuts candidate phrases the player typed, for the model to select", () => {
