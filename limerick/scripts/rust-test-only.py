@@ -7,6 +7,9 @@ Exit 0 when every changed line of PATH, between BASE and the working tree, is
 provably test-only; exit 1 otherwise. Used by agent-check.sh so that editing
 only the `#[cfg(test)]` module of a runtime-path file needs no evidence page.
 
+Also loaded by mobile/scripts/rust_test_code.py, which defines the recorded-pass input tree;
+changing the classification changes every tree.
+
 Conservative by design: anything that cannot be proven test-only (a parse
 oddity, a missing file, an empty diff) exits 1, so the file stays runtime.
 

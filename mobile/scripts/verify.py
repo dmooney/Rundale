@@ -7,6 +7,7 @@ import argparse
 import datetime as dt
 import fcntl
 import hashlib
+import importlib
 import json
 import os
 import plistlib
@@ -24,6 +25,12 @@ from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, cast
+
+if __package__:
+    rust_test_code = importlib.import_module(".rust_test_code", __package__)
+else:  # run as a script from any directory
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    rust_test_code = importlib.import_module("rust_test_code")
 
 PASSED = "passed"
 FAILED = "failed"
@@ -80,6 +87,7 @@ IMPLEMENTED_PHASES = (1, 2, 3, 4, 6)
 CHAIN_PHASES = (4, 6)
 LAST_PHASE = 7
 LIVING_WORLD_PACKAGE = "limerick-mobile-ffi"
+PERSISTENCE_PACKAGE = "limerick-persistence"
 # Cargo feature that builds the proof cases whose proof issue has not landed.
 LIVING_WORLD_PENDING_FEATURE = "living-world-pending"
 # The living-world proofs (spec Milestone 6), each a filter over the cases in
@@ -176,9 +184,23 @@ ATTESTATION_IGNORED_PATHSPECS = (
     "mobile/scripts/verify.py",
     "mobile/scripts/verify_record.py",
     "mobile/scripts/record-ui-test.py",
+    "mobile/scripts/rust_test_code.py",
     # Decides the TestFlight upload; ships nothing in the app.
     "mobile/scripts/testflight_delivery.py",
     "mobile/scripts/__init__.py",
+)
+# Crates whose `cargo test` the full gate runs on the Mac (_phase2): their
+# tests/, benches/ and examples/ stay in the recorded pass's input tree.
+GATE_TESTED_CRATES = (LIVING_WORLD_PACKAGE, PERSISTENCE_PACKAGE)
+# Cargo targets that only `cargo test`, `cargo bench` and `cargo run --example`
+# compile. build-rust-mobile.sh builds the limerick-mobile-ffi library alone, so
+# none is linked into the app (#2469), and CI's Linux Rust gates run them. Test
+# code inside `src/` is not a pathspec matter: rust_test_code.normalize drops or
+# cuts it from the same index (#2485).
+ATTESTATION_TEST_TARGET_PATHSPECS = (
+    ":(glob)limerick/crates/*/tests/**",
+    ":(glob)limerick/crates/*/benches/**",
+    ":(glob)limerick/crates/*/examples/**",
 )
 # Everything a full run builds or reads. A recorded pass covers only these, so
 # a merge that changes CI, Endpoints or desktop code leaves it valid. CI's
@@ -206,7 +228,18 @@ def attestation_removals() -> list[list[str]]:
     return [
         [*base, ".", *(f":(exclude){spec}" for spec in ATTESTATION_PATHSPECS)],
         [*base, *ATTESTATION_IGNORED_PATHSPECS],
+        [
+            *base,
+            *ATTESTATION_TEST_TARGET_PATHSPECS,
+            *(f":(exclude)limerick/crates/{crate}" for crate in GATE_TESTED_CRATES),
+        ],
     ]
+
+
+def normalize_test_code(root: Path, env: Mapping[str, str]) -> None:
+    """Drop test-only Rust code from the index `env` names, after `attestation_removals`."""
+
+    rust_test_code.normalize(root, env, GATE_TESTED_CRATES)
 
 
 SWIFT_TOOLS_BIN = Path("mobile/.build/swift-tools/bin")
@@ -3271,7 +3304,7 @@ class VerificationRun:
         self._cargo_test(
             identifier="limerick-persistence-tests",
             name="Limerick save format, journal, and kernel save-lock tests",
-            package="limerick-persistence",
+            package=PERSISTENCE_PACKAGE,
         )
         self._mobile_dependency_graph()
         if not rust_packaging_already_run:
@@ -3908,6 +3941,10 @@ class VerificationRun:
             ):
                 if self._execute(step, env=env).returncode != 0:
                     return None
+            try:
+                normalize_test_code(self.root, env)
+            except (OSError, subprocess.CalledProcessError, RuntimeError, ValueError):
+                return None
             tree = self._execute(["git", "write-tree"], env=env)
         tree_id = tree.stdout.strip()
         if tree.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", tree_id):
