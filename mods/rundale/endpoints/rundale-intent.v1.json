@@ -755,7 +755,8 @@
             "request": {
               "what": "Asks the person for work, a job, an errand or help that they might need done.",
               "not_for": [
-                "offering help with something the person has not mentioned, as a remark about the weather or the road",
+                "passing on a message that someone else asks the person to act on, as in 'Róisín asks you to hold her letters' (that is deliver)",
+            "offering help with something the person has not mentioned, as a remark about the weather or the road",
                 "answering an errand already asked (see accept)"
               ],
               "examples": [
@@ -788,7 +789,7 @@
               ]
             },
             "deliver": {
-              "what": "Gives the person the errand's message, in the player's own words, when `tasks` shows message_for_them with this person: the line tells them what the errand's giver wants of them.",
+              "what": "Gives the person the errand's message, in the player's own words, when `tasks` shows message_for_them with this person: the line tells them what the errand's giver wants of them, often as 'X asks you to…' or 'X would like you to…'.",
               "not_for": [
                 "telling anyone else the message was passed on",
                 "a line that does not say what the giver wants",
