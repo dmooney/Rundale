@@ -611,9 +611,11 @@ mod tests {
             Some(NpcId(1))
         );
         // A chain: the third NPC heard it from the second, not the source.
-        if let Some(third) = item.knowledge_of(NpcId(3)) {
-            assert_eq!(third.heard_from, Some(NpcId(2)));
-        }
+        // (The same seed transmits again: its first draw passed the 60% roll.)
+        let third = item
+            .knowledge_of(NpcId(3))
+            .expect("the second hop transmitted");
+        assert_eq!(third.heard_from, Some(NpcId(2)));
     }
 
     #[test]
