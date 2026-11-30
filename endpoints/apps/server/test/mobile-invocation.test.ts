@@ -425,6 +425,33 @@ describe("mobile invocation authentication", () => {
     ).toBe(false);
   });
 
+  // A published Endpoint is replaced in place before release, while builds
+  // already on phones keep sending the previous input shape. Every file in
+  // `previous-inputs/<slug>/` is an input a shipped engine built; the current
+  // definition must still accept it (a new input field must be optional).
+  // When an input shape changes, add the old shape here and keep it.
+  it("still accepts the input every shipped engine sends", async () => {
+    const { readdir } = await import("node:fs/promises");
+    const root = new URL("./previous-inputs/", import.meta.url);
+    const slugs = await readdir(root);
+    expect(slugs.length).toBeGreaterThan(0);
+    for (const slug of slugs) {
+      const definition = JSON.parse(
+        await readFile(
+          new URL(`../../../../mods/rundale/endpoints/${slug}.v1.json`, import.meta.url),
+          "utf8",
+        ),
+      ) as { inputSchema: Record<string, unknown> };
+      const validate = compileSchema(definition.inputSchema);
+      const files = await readdir(new URL(`${slug}/`, root));
+      expect(files.length, slug).toBeGreaterThan(0);
+      for (const file of files) {
+        const input = JSON.parse(await readFile(new URL(`${slug}/${file}`, root), "utf8"));
+        expect(validate(input), `${slug}/${file}: ${JSON.stringify(validate.errors)}`).toBe(true);
+      }
+    }
+  });
+
   it("accepts the engine's intent invocation and rejects unknown fields", async () => {
     const definition = JSON.parse(
       await readFile(
