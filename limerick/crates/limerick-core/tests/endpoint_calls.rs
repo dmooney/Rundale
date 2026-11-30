@@ -808,10 +808,11 @@ async fn a_speakers_snapshot_holds_only_what_the_speaker_could_know() {
     let micheal = live.id_of("Mícheál Connolly").await;
     let roisin = live.id_of("Róisín Connolly").await;
     live.world.lock().await.player_name = Some("Cormac".to_string());
-    live.npc_manager
-        .lock()
-        .await
-        .teach_player_name(roisin, "Cormac");
+    {
+        let mut npcs = live.npc_manager.lock().await;
+        npcs.teach_player_name(roisin, "Cormac");
+        npcs.teach_player_fact(roisin, "I am looking for work droving yearlings.");
+    }
     let world = live.world.lock().await;
     let npcs = live.npc_manager.lock().await;
     let snapshot = |speaker| {
@@ -836,7 +837,8 @@ async fn a_speakers_snapshot_holds_only_what_the_speaker_could_know() {
     );
     assert_eq!(
         for_roisin["thisMoment"]["theStranger"],
-        "Someone you have met before. What you know of them: They told you their name is Cormac."
+        "Someone you have met before. What you know of them: They told you their name is Cormac. \
+         They told you: \"I am looking for work droving yearlings.\""
     );
     let for_micheal = snapshot(micheal);
     assert_eq!(
@@ -2150,7 +2152,13 @@ async fn the_request_is_the_frozen_prompts_request_for_the_labs_moments() {
             .unwrap_or_else(|e| panic!("{description}: {when}: {e}"));
             live.set_time(&format!("{}Z", at.format("%Y-%m-%dT%H:%M:%S")))
                 .await;
-            live.world.lock().await.weather = moment["weather"].as_str().unwrap().parse().unwrap();
+            {
+                let mut world = live.world.lock().await;
+                world.weather = moment["weather"].as_str().unwrap().parse().unwrap();
+                // The lab's moments hold no gossip: the authored fact
+                // that a new game seeds would add a line to `knows`.
+                world.gossip_network = limerick_types::GossipNetwork::new();
+            }
             let here = place(moment["where"].as_str().unwrap());
             let present: Vec<&str> = moment["alsoHere"]
                 .as_sequence()

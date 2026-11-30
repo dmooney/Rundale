@@ -435,11 +435,23 @@ fn about_you(
         workplace: speaker.workplace.and_then(|id| location_name(world, id)),
         day,
         relationships,
+        // What the speaker was authored to know, then the gossip that has
+        // reached them: the same state the world pump spreads between NPCs.
+        // The cap drops gossip first, so an NPC with MAX_LIST_ENTRIES
+        // authored lines would hide it; no authored NPC is near that.
         knows: speaker
             .knowledge
             .iter()
-            .take(MAX_LIST_ENTRIES)
             .cloned()
+            .chain(
+                world
+                    .gossip_network
+                    .recent_known_by(speaker.id, MAX_LIST_ENTRIES)
+                    .into_iter()
+                    .filter_map(|item| item.knowledge_of(speaker.id))
+                    .map(|knowledge| rumour_line(npc_manager, knowledge)),
+            )
+            .take(MAX_LIST_ENTRIES)
             .collect(),
         mood: speaker.mood.clone(),
         backstory: authored
@@ -452,6 +464,20 @@ fn about_you(
                     .collect()
             })
             .unwrap_or_default(),
+    }
+}
+
+/// One rumour as a line of `aboutYou.knows`: the speaker's own copy of the
+/// wording, with who told them when they were told ("Róisín Connolly told
+/// you: ..."). A rumour from someone no longer in the world reads "You
+/// heard: ...", and the source's own rumour is the plain wording.
+fn rumour_line(npc_manager: &NpcManager, knowledge: &limerick_types::Knowledge) -> String {
+    match knowledge.heard_from {
+        Some(teller) => match npc_manager.get(teller) {
+            Some(teller) => format!("{} told you: {}", teller.name, knowledge.content),
+            None => format!("You heard: {}", knowledge.content),
+        },
+        None => knowledge.content.clone(),
     }
 }
 
@@ -612,13 +638,17 @@ fn just_said(world: &WorldState, speaker_id: NpcId) -> Vec<SaidLine> {
 }
 
 /// What `speaker_id` knows of the player from before this line: the name
-/// the player gave them, if any. The engine keeps no other per-NPC knowledge
-/// of the player yet (issue 2196).
+/// the player gave them and what the player told them about themselves, one
+/// sentence each, from the state the NPC holds (issue 2196).
 fn stranger_known(npc_manager: &NpcManager, speaker_id: NpcId) -> Vec<String> {
-    npc_manager
+    let name = npc_manager
         .player_name_known_by(speaker_id)
-        .map(|name| vec![format!("They told you their name is {name}.")])
-        .unwrap_or_default()
+        .map(|name| format!("They told you their name is {name}."));
+    let facts = npc_manager
+        .player_facts_known_by(speaker_id)
+        .iter()
+        .map(|fact| format!("They told you: \"{fact}\""));
+    name.into_iter().chain(facts).collect()
 }
 
 /// `thisMoment.theStranger` for what the speaker knows of the player.
@@ -791,5 +821,95 @@ mod tests {
             the_stranger(&["They told you their name is Seán.".to_string()]),
             "Someone you have met before. What you know of them: They told you their name is Seán."
         );
+    }
+
+    /// `knows` for one speaker holding `authored` lines and two rumours, the
+    /// older heard before the newer.
+    fn knows_of(authored: usize) -> Vec<String> {
+        use chrono::TimeZone;
+        let mut npc = Npc::new_test_npc();
+        npc.id = NpcId(5);
+        npc.knowledge = (0..authored).map(|i| format!("authored {i}")).collect();
+        let mut manager = NpcManager::new();
+        manager.add_npc(npc);
+        let mut world = WorldState::new();
+        let day = |hour| {
+            chrono::Utc
+                .with_ymd_and_hms(1820, 3, 19, hour, 0, 0)
+                .unwrap()
+        };
+        world
+            .gossip_network
+            .create("older rumour".into(), NpcId(5), day(9));
+        world
+            .gossip_network
+            .create("newer rumour".into(), NpcId(5), day(15));
+        let speaker = manager.get(NpcId(5)).unwrap();
+        about_you(&world, &manager, &DialogueContext::default(), speaker).knows
+    }
+
+    #[test]
+    fn knows_lists_authored_lines_then_gossip_newest_first() {
+        assert_eq!(
+            knows_of(2),
+            ["authored 0", "authored 1", "newer rumour", "older rumour"]
+        );
+    }
+
+    /// A speaker who is the source of one rumour, was told one by a teller
+    /// in the world, and was told one by someone no longer in it: each reads
+    /// in its own form, newest first, after the authored line.
+    #[test]
+    fn knows_says_who_told_the_speaker_and_falls_back_when_the_teller_is_gone() {
+        let mut manager = NpcManager::new();
+        let mut speaker = Npc::new_test_npc();
+        speaker.id = NpcId(5);
+        speaker.knowledge = vec!["authored".to_string()];
+        manager.add_npc(speaker);
+        let mut teller = Npc::new_test_npc();
+        teller.id = NpcId(7);
+        teller.name = "Peig Hannigan".to_string();
+        manager.add_npc(teller);
+
+        let knowledge = |heard_from: Option<u32>, content: &str| serde_json::json!({"heard_from": heard_from, "content": content, "distortion_level": 0});
+        let item = |id: u32, source: u32, hour: u32, speaker_knows: serde_json::Value| {
+            serde_json::json!({
+                "id": id, "source": source,
+                "timestamp": format!("1820-03-19T{hour:02}:00:00Z"),
+                "knowers": { "5": speaker_knows },
+            })
+        };
+        let network: limerick_types::GossipNetwork = serde_json::from_value(serde_json::json!({
+            "items": [
+                item(0, 5, 9, knowledge(None, "my own news")),
+                item(1, 7, 12, knowledge(Some(7), "the rent is up")),
+                item(2, 99, 15, knowledge(Some(99), "a cow is missing")),
+            ],
+            "next_id": 3,
+        }))
+        .unwrap();
+        let mut world = WorldState::new();
+        world.gossip_network = network;
+        let speaker = manager.get(NpcId(5)).unwrap();
+        let knows = about_you(&world, &manager, &DialogueContext::default(), speaker).knows;
+        assert_eq!(
+            knows,
+            [
+                "authored",
+                "You heard: a cow is missing",
+                "Peig Hannigan told you: the rent is up",
+                "my own news",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_knows_cap_drops_gossip_before_authored_lines() {
+        let room_for_one = knows_of(MAX_LIST_ENTRIES - 1);
+        assert_eq!(room_for_one.len(), MAX_LIST_ENTRIES);
+        assert_eq!(room_for_one.last().unwrap(), "newer rumour");
+        let full = knows_of(MAX_LIST_ENTRIES);
+        assert_eq!(full.len(), MAX_LIST_ENTRIES);
+        assert!(full.iter().all(|line| line.starts_with("authored")));
     }
 }

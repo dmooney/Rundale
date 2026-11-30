@@ -416,6 +416,21 @@ fn debug_memory(app: &DebugView<'_>, name: Option<&str>) -> Vec<String> {
 
     let mut lines = vec![format!("[DEBUG MEMORY: {}]", npc.name)];
 
+    // What the player told this NPC: held state, sent to the dialogue
+    // Endpoint as `thisMoment.theStranger` (issue 2196).
+    let told_name = app.npc_manager.player_name_known_by(npc.id);
+    let told_facts = app.npc_manager.player_facts_known_by(npc.id);
+    lines.push("  Told by the player:".to_string());
+    if told_name.is_none() && told_facts.is_empty() {
+        lines.push("    (nothing)".to_string());
+    }
+    if let Some(name) = told_name {
+        lines.push(format!("    name: {name}"));
+    }
+    for fact in told_facts {
+        lines.push(format!("    fact: {fact}"));
+    }
+
     // Short-term memory
     lines.push(format!("  Short-term ({}/{}):", npc.memory.len(), 20));
     let recent = npc.memory.recent(10);
@@ -583,9 +598,22 @@ fn debug_gossip(app: &DebugView<'_>, name: Option<&str>) -> Vec<String> {
             lines.push("  (no gossip known)".to_string());
         } else {
             for item in &items {
+                // Their own copy, and who told them.
+                let Some(knowledge) = item.knowledge_of(npc.id) else {
+                    continue;
+                };
+                let teller = match knowledge.heard_from {
+                    Some(teller) => format!(
+                        "heard from {}",
+                        app.npc_manager
+                            .get(teller)
+                            .map_or_else(|| format!("NPC#{}", teller.0), |npc| npc.name.clone())
+                    ),
+                    None => "the source".to_string(),
+                };
                 lines.push(format!(
-                    "  [id={}] \"{}\" (from NPC#{}, distortion={})",
-                    item.id, item.content, item.source.0, item.distortion_level
+                    "  [id={}] \"{}\" (from NPC#{}, {teller}, distortion={})",
+                    item.id, knowledge.content, item.source.0, knowledge.distortion_level
                 ));
             }
         }
@@ -601,10 +629,10 @@ fn debug_gossip(app: &DebugView<'_>, name: Option<&str>) -> Vec<String> {
                 lines.push(format!(
                     "  [id={}] \"{}\" (source=NPC#{}, known_by={}, distortion={})",
                     item.id,
-                    item.content,
+                    item.original_content(),
                     item.source.0,
-                    item.known_by.len(),
-                    item.distortion_level
+                    item.knowers.len(),
+                    item.max_distortion()
                 ));
             }
             if all_items.len() > 15 {

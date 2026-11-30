@@ -279,8 +279,14 @@ to the [dynamic NPC context](dynamic-npc-context.md):
 - What the character knows of the player. At first: nothing. A stranger they
   have never seen, with no description; looks, name and business come only
   from what the player says.
-- Village news the character has heard (future dynamic work, with the gossip
-  proof, #2197).
+- Village news the character has heard: the gossip they hold, listed with what
+  they know (`aboutYou.knows`), after the authored knowledge, newest first, and
+  dropped before authored lines if the list is full (#2197). Each line is the
+  character's own copy of the wording, which distortion may have changed on its
+  way to them. A rumour they heard from someone reads "Peig Hannigan told you:
+  the rent is up" (the teller's name as the dialogue input names them
+  elsewhere); if the teller is no longer in the world it reads "You heard: the
+  rent is up"; a rumour the character is the source of is the plain wording.
 - Whether the player's line holds something foreign to 1820 (decision 16),
   for talk only. The flag says only that the line holds something the
   character would not know; the character works out what, and reacts with

@@ -12,7 +12,7 @@ shared-engine work.
 ```sh
 bash mobile/scripts/build-rust-mobile.sh   # rebuild the Rust xcframework after engine changes
 xcodegen generate --spec mobile/project.yml
-just mobile-verify --phase N               # iPhone gate for product spec Milestone N (macOS + Xcode)
+just mobile-verify --phase N               # iPhone gate for product spec Milestone N: 1-4 and 6 (macOS + Xcode)
 just mobile-build                          # unsigned Release build
 just testflight-update                      # verify, sign, upload an internal beta
 swift test --package-path mobile/RundaleKit
@@ -165,3 +165,10 @@ tests that stay in every gate.
   observe a chunk, then lose its label query when the next chunk arrives.
   Capture the row ID once and pass that ID to later geometry assertions; do
   not re-read it through the old text-label query.
+- The recorded-pass input tree (`verify_record.py tree`) rewrites Rust blobs in its temporary
+  index: files compiled only under `#[cfg(test)]` are dropped and own-line `#[cfg(test)] mod`
+  blocks cut out (`mobile/scripts/rust_test_code.py`), except in `limerick-mobile-ffi` and
+  `limerick-persistence`. A change to that definition, or to
+  `limerick/scripts/rust-test-only.py` which it loads, changes every tree: recorded passes go
+  stale (open PRs re-run the gate; the nightly gate runs once), while TestFlight is unaffected
+  because both sides of its comparison are recomputed. Doubt must resolve toward "app input".

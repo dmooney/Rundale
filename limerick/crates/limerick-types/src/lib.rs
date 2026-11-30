@@ -22,7 +22,7 @@ pub use conversation::{
 pub use dice::{DiceRoll, fixed_n, seeded_n};
 pub use error::LimerickError;
 pub use events::{ContextEventEnvelope, EventBus, GameEvent, ReactionDirection};
-pub use gossip::{GossipItem, GossipNetwork};
+pub use gossip::{GossipItem, GossipNetwork, Knowledge};
 pub use ids::{
     DEFAULT_START_LOCATION, LanguageHint, Location, LocationId, NpcId, Weather,
     extract_dialogue_from_partial_json, floor_char_boundary,

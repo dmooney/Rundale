@@ -149,11 +149,11 @@ fn tier2_event_seeds_gossip_and_propagates_to_colocated_npc() {
                     "listener should know exactly the one gossip item after propagation (seed={seed})"
                 );
                 assert!(
-                    bob_gossip[0].known_by.contains(&alice),
+                    bob_gossip[0].knows(alice),
                     "original source must still be in known_by (seed={seed})"
                 );
                 assert!(
-                    bob_gossip[0].known_by.contains(&bob),
+                    bob_gossip[0].knows(bob),
                     "listener must now be in known_by (seed={seed})"
                 );
                 invariants_verified = true;
