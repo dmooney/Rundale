@@ -78,8 +78,29 @@ head's input tree, which the squash merge matches unless `main` moved under it.
 The `upload` job runs `release.py testflight --verify none` and goes straight to
 the Rust build, archive, distribution export check and upload, about 15 minutes,
 then waits for Testing (see above).
-A push that leaves every app input unchanged (its input tree equals `main`'s
-before the push, `verify_record.py tree`) uploads nothing.
+A push uploads only when `main`'s app input tree (`verify_record.py tree`) differs
+from the tree of the last build delivered, so a push that changes no app input uploads
+nothing, and one that lands while an upload is pending still ships the app change that
+upload would have. `testflight_delivery.py decide` makes that call; a delivery is a
+lightweight tag `testflight/<build>` on the uploaded commit, pushed by `testflight_delivery.py
+record` only after the build reaches Testing (a failed wait records nothing, so the next
+push uploads again). With no tag yet, the next push uploads once and records the first.
+The input tree leaves out the `tests/`, `benches/` and `examples/` directories of crates
+whose tests the Mac gate does not run (`ATTESTATION_TEST_TARGET_PATHSPECS` in `verify.py`),
+which the phone library never links. A merge that changes only those still starts this
+workflow (its path filter is coarse) but uploads nothing. The same goes for `#[cfg(test)]`
+code inside a crate's `src/`: a file compiled only under `#[cfg(test)]` (declared so by its
+parent, or starting `#![cfg(test)]`) is left out, and a `#[cfg(test)] mod` block on its own
+lines is cut out of its file before the tree is taken (`rust_test_code.py`). The
+`limerick-persistence` and `limerick-mobile-ffi` crates, whose tests the Mac gate runs, keep all
+their test code as app inputs. Both sides of the comparison use the current definition (the
+last tag's tree is recomputed from its commit), so a change to the definition, including the
+one that introduced this rule, causes no extra upload. It does change every input tree, so
+`mobile-verify` passes recorded under the old definition no longer match: open PRs need a
+fresh run (or the hosted smoke gate), and the nightly gate runs the full gate once on `main`.
+Taking the tree now costs a few seconds (it parses the crates' Rust sources).
+Run workflow always uploads. A `just testflight-update` from a Mac writes no tag, so the next push that changes the app uploads an equivalent build once. To seed a baseline without an upload, tag the commit of a
+build you know is in Testing: `git tag testflight/<build> <sha> && git push origin testflight/<build>`.
 
 The workflow's nightly `gate` job (07:41 UTC) uploads nothing and runs outside
 the `testflight` environment and the upload's concurrency group. It checks what

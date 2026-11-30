@@ -7,6 +7,7 @@ import argparse
 import datetime as dt
 import fcntl
 import hashlib
+import importlib
 import json
 import os
 import plistlib
@@ -24,6 +25,12 @@ from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, cast
+
+if __package__:
+    rust_test_code = importlib.import_module(".rust_test_code", __package__)
+else:  # run as a script from any directory
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    rust_test_code = importlib.import_module("rust_test_code")
 
 PASSED = "passed"
 FAILED = "failed"
@@ -74,9 +81,61 @@ JOURNEY_MODES = ("auto", "on", "off", "only")
 # EngineScenarioTests), and the nightly journeys run reports any drift the
 # next day. Pass `--journeys on` for a presenter change that moves a view.
 JOURNEY_GUI_PATHS = ("mobile/Rundale/", "mobile/RundaleUITests/", "mobile/project.yml")
-IMPLEMENTED_PHASE = 4
-IMPLEMENTED_PHASES = (1, 2, 3, 4)
+# Phase 5 (NPC dialogue) has no gate of its own yet; Phase 6 (Living world) does.
+IMPLEMENTED_PHASES = (1, 2, 3, 4, 6)
+# Phases that run the earlier regression chain (Phases 1 to 4) before their own gates.
+CHAIN_PHASES = (4, 6)
 LAST_PHASE = 7
+LIVING_WORLD_PACKAGE = "limerick-mobile-ffi"
+PERSISTENCE_PACKAGE = "limerick-persistence"
+# Cargo feature that builds the proof cases whose proof issue has not landed.
+LIVING_WORLD_PENDING_FEATURE = "living-world-pending"
+# The living-world proofs (spec Milestone 6), each a filter over the cases in
+# `limerick-mobile-ffi/src/tests/living_world.rs`. `issue` is the proof issue
+# a pending case waits on, or None once it has landed. A landed case blocks
+# every run that includes Phase 6. A pending case fails until its issue
+# lands, so only an explicit `--phase 6` blocks on it; `--phase all` reports it
+# without blocking, so the recorded pass and the nightly gate stay usable. Set
+# `issue` to None in the PR that lands the proof; a pending proof that passes
+# fails the gate in every mode until you do.
+LIVING_WORLD_PROOFS: tuple[tuple[str, str, str, int | None], ...] = (
+    (
+        "living-world-memory",
+        "Memory proof: an NPC remembers what the player told it across save/resume",
+        "tests::living_world::memory",
+        None,
+    ),
+    (
+        "living-world-gossip-start",
+        "Gossip proof: the fact starts with its source alone",
+        "tests::living_world::gossip::the_fact_starts",
+        None,
+    ),
+    (
+        "living-world-gossip-spread",
+        "Gossip proof: the fact reaches Roisin from Micheal and never Peig",
+        "tests::living_world::gossip::the_fact_reaches",
+        None,
+    ),
+    (
+        "living-world-task",
+        "Task proof: Roisin's message to Peig is assigned, advanced and completed",
+        "tests::living_world::task",
+        2308,
+    ),
+    (
+        "living-world-weather",
+        "Weather proof: heavy rain keeps Peig at the Letter Office",
+        "tests::living_world::weather",
+        None,
+    ),
+    (
+        "living-world-movement",
+        "Scheduled-movement proof: Peig walks to the village at 07:00 and back at 09:00",
+        "tests::living_world::movement",
+        None,
+    ),
+)
 
 
 def _pinned_rust_toolchain() -> str:
@@ -125,7 +184,23 @@ ATTESTATION_IGNORED_PATHSPECS = (
     "mobile/scripts/verify.py",
     "mobile/scripts/verify_record.py",
     "mobile/scripts/record-ui-test.py",
+    "mobile/scripts/rust_test_code.py",
+    # Decides the TestFlight upload; ships nothing in the app.
+    "mobile/scripts/testflight_delivery.py",
     "mobile/scripts/__init__.py",
+)
+# Crates whose `cargo test` the full gate runs on the Mac (_phase2): their
+# tests/, benches/ and examples/ stay in the recorded pass's input tree.
+GATE_TESTED_CRATES = (LIVING_WORLD_PACKAGE, PERSISTENCE_PACKAGE)
+# Cargo targets that only `cargo test`, `cargo bench` and `cargo run --example`
+# compile. build-rust-mobile.sh builds the limerick-mobile-ffi library alone, so
+# none is linked into the app (#2469), and CI's Linux Rust gates run them. Test
+# code inside `src/` is not a pathspec matter: rust_test_code.normalize drops or
+# cuts it from the same index (#2485).
+ATTESTATION_TEST_TARGET_PATHSPECS = (
+    ":(glob)limerick/crates/*/tests/**",
+    ":(glob)limerick/crates/*/benches/**",
+    ":(glob)limerick/crates/*/examples/**",
 )
 # Everything a full run builds or reads. A recorded pass covers only these, so
 # a merge that changes CI, Endpoints or desktop code leaves it valid. CI's
@@ -153,7 +228,18 @@ def attestation_removals() -> list[list[str]]:
     return [
         [*base, ".", *(f":(exclude){spec}" for spec in ATTESTATION_PATHSPECS)],
         [*base, *ATTESTATION_IGNORED_PATHSPECS],
+        [
+            *base,
+            *ATTESTATION_TEST_TARGET_PATHSPECS,
+            *(f":(exclude)limerick/crates/{crate}" for crate in GATE_TESTED_CRATES),
+        ],
     ]
+
+
+def normalize_test_code(root: Path, env: Mapping[str, str]) -> None:
+    """Drop test-only Rust code from the index `env` names, after `attestation_removals`."""
+
+    rust_test_code.normalize(root, env, GATE_TESTED_CRATES)
 
 
 SWIFT_TOOLS_BIN = Path("mobile/.build/swift-tools/bin")
@@ -1883,6 +1969,8 @@ class VerificationRun:
         package: str,
         cargo_args: Sequence[str] = (),
         phase: int = 2,
+        required: bool = True,
+        extra_details: Mapping[str, Any] | None = None,
     ) -> None:
         if self.journeys == "only":
             self._skip(identifier, name, phase, "--journeys only runs just the UI journeys")
@@ -1912,10 +2000,12 @@ class VerificationRun:
             name=name,
             phase=phase,
             command=command,
+            required=required,
             env=self._rust_env(),
             details={
                 "package": package,
                 "toolchain": RUST_TOOLCHAIN,
+                **(extra_details or {}),
                 **({"cache_key": key} if key else {}),
             },
         )
@@ -3145,8 +3235,54 @@ class VerificationRun:
                 reason=reason,
             )
 
-    def _future(self) -> None:
-        for phase in range(IMPLEMENTED_PHASE + 1, LAST_PHASE + 1):
+    def _phase6(self, *, strict: bool) -> None:
+        """Living world: the five proofs through the C boundary, scripted at the Endpoint.
+
+        `strict` (an explicit `--phase 6`) makes every proof block, including the
+        pending ones; otherwise only the landed proofs block.
+        """
+
+        for identifier, name, test_filter, issue in LIVING_WORLD_PROOFS:
+            pending = issue is not None
+            self._cargo_test(
+                identifier=identifier,
+                name=f"{name} (pending #{issue})" if pending else name,
+                package=LIVING_WORLD_PACKAGE,
+                cargo_args=["--features", LIVING_WORLD_PENDING_FEATURE, test_filter],
+                phase=6,
+                required=strict or not pending,
+                extra_details={"proof_issue": issue, "pending": pending, "filter": test_filter},
+            )
+            if pending:
+                self._expire_landed_pending_proof(identifier, issue)
+
+    def _expire_landed_pending_proof(self, identifier: str, issue: int | None) -> None:
+        """Fail a pending proof that passes: it has landed, so mark it landed.
+
+        A pending proof may fail without blocking only until its issue lands.
+        Left in `LIVING_WORLD_PROOFS` with `issue` set, a passing proof would sit
+        as a quiet non-blocking pass and stop blocking regressions. The failure
+        blocks in every mode, so the PR that makes the proof pass is the PR that
+        sets its `issue` to None.
+        """
+
+        record = next((r for r in reversed(self.records) if r["id"] == identifier), None)
+        if record is None or record["status"] != PASSED:
+            return
+        record["required"] = True
+        self._change(
+            record,
+            FAILED,
+            f"pending proof for #{issue} now passes: set its issue to None in "
+            "LIVING_WORLD_PROOFS (mobile/scripts/verify.py) and drop its `pending` "
+            "module and feature gate so it blocks regressions",
+            {"landed_but_marked_pending": True},
+        )
+
+    def _future(self, *, below: int = LAST_PHASE + 1) -> None:
+        for phase in range(1, below):
+            if phase in IMPLEMENTED_PHASES:
+                continue
             self._missing(
                 f"phase-{phase}-verification",
                 f"Phase {phase} verification",
@@ -3168,7 +3304,7 @@ class VerificationRun:
         self._cargo_test(
             identifier="limerick-persistence-tests",
             name="Limerick save format, journal, and kernel save-lock tests",
-            package="limerick-persistence",
+            package=PERSISTENCE_PACKAGE,
         )
         self._mobile_dependency_graph()
         if not rust_packaging_already_run:
@@ -3528,7 +3664,7 @@ class VerificationRun:
         self._device_preflight()
         # SwiftLint and SwiftFormat check source text, so they run only in
         # --fast (CI's Linux Swift lane), not on a Mac.
-        if phase is None or phase == 4:
+        if phase is None or phase in CHAIN_PHASES:
             # The generated iOS project consumes the Rust XCFramework. Build it
             # before Phase 1 generates/builds that project, then retain the
             # single packaging result when Phase 2 runs its remaining gates.
@@ -3540,12 +3676,16 @@ class VerificationRun:
             self._phase2(reuse_phase1_native_setup=True, rust_packaging_already_run=True)
             self._phase3(reuse_native_setup=True)
             self._phase4()
+            if phase is None or phase == 6:
+                self._phase6(strict=phase == 6)
             if self.smoke:
                 self._smoke_simulator_tests()
             self._run_deferred_simulator_suites()
             self._optional_physical_suites()
             if phase is None:
                 self._future()
+            elif phase == 6:
+                self._future(below=6)
         elif phase == 1:
             self._phase1(standalone=True)
         elif phase == 2:
@@ -3564,16 +3704,16 @@ class VerificationRun:
 
     def run(self, phase: int | None = None, *, fast: bool = False) -> dict[str, Any]:
         if phase in {1, 2, 3} and (self.live_endpoint or self.soak or self.performance):
-            raise ValueError("device opt-in suites require --phase 4 or all")
+            raise ValueError("device opt-in suites require --phase 4, 6 or all")
         if fast and (phase is not None or self.physical_device is not None):
             raise ValueError("--fast runs no phase or device suites")
         if self.smoke and (fast or phase is not None or self.physical_device is not None):
             raise ValueError("--smoke runs every phase on the simulator, without --fast")
         if self.skip_time_sensitive and (
-            fast or phase not in {None, 4} or self.physical_device is not None
+            fast or phase not in {None, *CHAIN_PHASES} or self.physical_device is not None
         ):
             raise ValueError(
-                "--skip-time-sensitive applies to the simulator run of --phase 4 or all, without --device"
+                "--skip-time-sensitive applies to the simulator run of --phase 4, 6 or all, without --device"
             )
         self.report_dir.mkdir(parents=True, exist_ok=True)
         with ExitStack() as held:
@@ -3801,6 +3941,10 @@ class VerificationRun:
             ):
                 if self._execute(step, env=env).returncode != 0:
                     return None
+            try:
+                normalize_test_code(self.root, env)
+            except (OSError, subprocess.CalledProcessError, RuntimeError, ValueError):
+                return None
             tree = self._execute(["git", "write-tree"], env=env)
         tree_id = tree.stdout.strip()
         if tree.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", tree_id):
@@ -4104,7 +4248,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if (args.live_endpoint or args.soak or args.performance) and not args.device:
         parser.error("--live-endpoint, --soak, and --performance require --device")
     if args.phase in {1, 2, 3} and (args.live_endpoint or args.soak or args.performance):
-        parser.error("device opt-in suites require --phase 4 or all")
+        parser.error("device opt-in suites require --phase 4, 6 or all")
     if args.fast and (args.phase is not None or args.device):
         parser.error("--fast runs no phase or device suites")
     if args.smoke and (args.fast or args.phase is not None or args.device):
@@ -4113,9 +4257,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(
             "--journeys only runs the simulator journeys, without --fast, --smoke or --device"
         )
-    if args.skip_time_sensitive and (args.fast or args.phase not in {None, 4} or args.device):
+    if args.skip_time_sensitive and (
+        args.fast or args.phase not in {None, *CHAIN_PHASES} or args.device
+    ):
         parser.error(
-            "--skip-time-sensitive applies to the simulator run of --phase 4 or all, without --device"
+            "--skip-time-sensitive applies to the simulator run of --phase 4, 6 or all, without --device"
         )
     if _hosted_runner() and args.parallel_workers > HOSTED_PARALLEL_WORKERS:
         parser.error(

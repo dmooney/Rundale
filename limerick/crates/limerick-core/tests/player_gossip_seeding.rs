@@ -116,9 +116,9 @@ fn player_arrival_seeds_gossip_when_flag_on() {
         "gossip source must be the synthetic player NpcId"
     );
     assert!(
-        items[0].content.contains("Chapel"),
+        items[0].original_content().contains("Chapel"),
         "gossip content must name the destination; got: {:?}",
-        items[0].content
+        items[0].original_content()
     );
 }
 
