@@ -86,9 +86,10 @@ just act-pr         # simulate the pull_request fast lane
 
 ### `audit.yml` — Security audit (cargo-audit)
 
-- **Triggers:** `schedule` (daily 06:17 UTC), dependency-changing `pull_request`, `push` to `main` on Cargo manifest/lock changes, and `workflow_dispatch`.
+- **Triggers:** `schedule` (daily 06:17 UTC), dependency-changing or ignore-list-changing `pull_request`, `push` to `main` on Cargo manifest/lock or `limerick/.cargo/audit.toml` (ignore list) changes, and `workflow_dispatch`.
 - Installs `cargo-audit` via `cargo install --locked`; caches binary with `Swatinem/rust-cache` (no target dir).
 - Fails if `Cargo.lock` has git sources, and checks that each supported macOS, Linux, and Windows target resolves from crates.io (`--locked`).
+- A scanner's own config must be in its path filters, or an ignore-list change merges unscanned (#2491); `scripts/test_scanner_workflow_triggers.py` pins this. `osv-scanner.yml` has no path filters, so every `osv-scanner.toml` change already triggers it.
 - **Concurrency:** `audit-${{ github.workflow }}-${{ github.ref }}`, cancel-in-progress.
 
 ### `osv-scanner.yml` — OSV vulnerability scanner
