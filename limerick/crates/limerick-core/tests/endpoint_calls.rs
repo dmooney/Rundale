@@ -482,11 +482,40 @@ fn assert_matches_input_schema(invocation: &Value, catalog: &EndpointCatalog, ro
     required.sort();
     sent.sort();
     assert_eq!(sent, declared, "{role:?} invocation properties");
+    // The engine always sends every property, and the schema requires all of
+    // them except the compatibility-optional ones: fields added after builds
+    // shipped, which those builds do not send. A definition replaced in place
+    // must still accept their input (`previous-inputs/` in the Endpoints
+    // suite), so a new field is added to this list and left optional.
+    let optional: Vec<&str> = COMPATIBILITY_OPTIONAL_INPUT_FIELDS
+        .iter()
+        .filter(|(endpoint_role, _)| *endpoint_role == role)
+        .map(|(_, field)| *field)
+        .collect();
+    for field in &optional {
+        assert!(
+            declared.contains(field) && !required.contains(field),
+            "{role:?} `{field}` is declared compatibility-optional: it must be a property and not required"
+        );
+    }
+    let mut expected_required: Vec<&str> = sent
+        .iter()
+        .copied()
+        .filter(|field| !optional.contains(field))
+        .collect();
+    expected_required.sort();
     assert_eq!(
-        sent, required,
-        "{role:?} invocation requires every property"
+        expected_required, required,
+        "{role:?} invocation requires every property but the compatibility-optional ones"
     );
 }
+
+/// Input properties a definition declares but does not require, because builds
+/// already shipped do not send them (the engine always does). `tasks` joined
+/// `rundale-intent` after the task proof (issue 2308); absent means the player
+/// has no errand with anyone present.
+const COMPATIBILITY_OPTIONAL_INPUT_FIELDS: &[(EndpointRole, &str)] =
+    &[(EndpointRole::Intent, "tasks")];
 
 /// The example invocations the Endpoints suite validates against the mod's
 /// definitions are the engine's own output on the canonical world.
