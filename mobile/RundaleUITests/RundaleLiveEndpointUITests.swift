@@ -6,6 +6,8 @@ import XCTest
 @MainActor
 final class RundaleLiveEndpointUITests: RundaleUITestCase {
     private var app: XCUIApplication!
+    /// Each task step's phrasing and outcome (see `recordPhrasing`).
+    private var phrasings: [String] = []
 
     override func setUp() async throws {
         try await super.setUp()
@@ -419,7 +421,7 @@ final class RundaleLiveEndpointUITests: RundaleUITestCase {
     /// `state`; the reply streams first. With no `state`, one line is sent and
     /// a reply awaited.
     private func say(_ lines: [String], tasksShow state: String?) {
-        for line in lines {
+        for (index, line) in lines.enumerated() {
             let replies = app.transcriptRows().filter { $0.kind == "npc_dialogue" && $0.state == "committed" }.count
             _ = submit(line)
             XCTAssertTrue(
@@ -428,10 +430,28 @@ final class RundaleLiveEndpointUITests: RundaleUITestCase {
             )
             XCTAssertTrue(app.buttons["composer.send"].waitForExistence(timeout: 8))
             hold(5)
-            guard let state else { return }
-            if showTasks(expecting: state, hold: 5, fail: false) { return }
+            guard let state else {
+                recordPhrasing("reply", index: index, line: line, moved: true)
+                return
+            }
+            let moved = showTasks(expecting: state, hold: 5, fail: false)
+            recordPhrasing(state, index: index, line: line, moved: moved)
+            if moved { return }
         }
         XCTFail("`/debug tasks` never showed \(state ?? "")")
+    }
+
+    /// Which phrasing was tried at each step and whether it moved the task, so
+    /// a first-line miss that the fallback absorbed shows in the run's record
+    /// (the attachment `rundale-live-task-phrasings.txt`) and the evidence page.
+    private func recordPhrasing(_ step: String, index: Int, line: String, moved: Bool) {
+        let entry = "\(step): phrasing \(index + 1) \(moved ? "moved it" : "did not move it"): \(line)"
+        phrasings.append(entry)
+        print("task-phrasing | \(entry)")
+        let attachment = XCTAttachment(string: phrasings.joined(separator: "\n"))
+        attachment.name = "rundale-live-task-phrasings.txt"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     @discardableResult
