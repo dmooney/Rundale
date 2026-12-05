@@ -241,6 +241,106 @@ export const cases: LabelledCase[] = [
   t("C19", COTTAGE, [R], "How is your brother keeping?", "none", [
     { person: R, situation: "carrying_for_them" },
   ]),
+
+  // Appendix H: HELD OUT (issue 2308, gatekeeper round 1). Task lines written
+  // after Appendix C was tuned, none of them in the Endpoint definition (a
+  // test checks that). They measure whether a player's own wording moves the
+  // task. NEVER tune on them: do not reword the definition, its examples or
+  // the thresholds to make an H case pass, or it is a seen case and the group
+  // is spent. Report each run's H score separately from Appendix C, misses
+  // included. At least two paraphrases per choice, plain and Irish-English,
+  // plus near-miss `none` lines in each `tasks` situation.
+  t("H1", COTTAGE, [R], "Is there any little job that needs doing about the place?", "request"),
+  t("H2", COTTAGE, [R], "Have ye any bit of work for a strong back this morning?", "request"),
+  t(
+    "H3",
+    COTTAGE,
+    [R],
+    "I've time on my hands, Róisín. Tell me if there's a thing wants doing.",
+    "request",
+  ),
+  t("H4", COTTAGE, [R], "Right so, I'll take that on for ye.", "accept", [
+    { person: R, situation: "offer_pending" },
+  ]),
+  t("H5", COTTAGE, [R], "Grand, consider me your messenger.", "accept", [
+    { person: R, situation: "offer_pending" },
+  ]),
+  t("H6", COTTAGE, [R], "Aye, that's no trouble at all, I'll go over to her now.", "accept", [
+    { person: R, situation: "offer_pending" },
+  ]),
+  t("H7", COTTAGE, [R], "Ah, I'd sooner not be going up that road today, Róisín.", "decline", [
+    { person: R, situation: "offer_pending" },
+  ]),
+  t("H8", COTTAGE, [R], "I couldn't promise it, I've a long walk still ahead of me.", "decline", [
+    { person: R, situation: "offer_pending" },
+  ]),
+  t("H9", COTTAGE, [R], "No, sorry, that's not something I can do for ye.", "decline", [
+    { person: R, situation: "offer_pending" },
+  ]),
+  t(
+    "H10",
+    OFFICE,
+    [P],
+    "Peig, Róisín from the cottage was saying you'd put by any post addressed to the Connollys till she comes asking.",
+    "deliver",
+    [{ person: P, situation: "message_for_them" }],
+  ),
+  t(
+    "H11",
+    OFFICE,
+    [P],
+    "A word from Róisín Connolly: keep whatever letters arrive for her family, she'll call in for them herself.",
+    "deliver",
+    [{ person: P, situation: "message_for_them" }],
+  ),
+  t(
+    "H12",
+    OFFICE,
+    [P],
+    "I'm sent by Róisín. She wants the Connolly letters held back for her.",
+    "deliver",
+    [{ person: P, situation: "message_for_them" }],
+  ),
+  t("H13", COTTAGE, [R], "I called in on Peig and said what you asked.", "report_done", [
+    { person: R, situation: "delivered_for_them" },
+  ]),
+  t("H14", COTTAGE, [R], "That message of yours has reached the Letter Office.", "report_done", [
+    { person: R, situation: "carrying_for_them" },
+  ]),
+  t("H15", COTTAGE, [R], "It's all seen to, Róisín. Peig has the word.", "report_done", [
+    { person: R, situation: "delivered_for_them" },
+  ]),
+  t("H16", COTTAGE, [R], "I'm afraid I won't manage that errand after all, Róisín.", "abandon", [
+    { person: R, situation: "carrying_for_them" },
+  ]),
+  t(
+    "H17",
+    COTTAGE,
+    [R],
+    "You'd do better to send someone else to Peig, I'm not going.",
+    "abandon",
+    [{ person: R, situation: "carrying_for_them" }],
+  ),
+  t("H18", COTTAGE, [R], "I've changed my mind about carrying your message.", "abandon", [
+    { person: R, situation: "carrying_for_them" },
+  ]),
+  t("H19", COTTAGE, [R], "I hear the letters are slow coming from Dublin these days.", "none"),
+  t("H20", COTTAGE, [R], "My cousin was looking for work in Roscommon last spring.", "none"),
+  t("H21", COTTAGE, [R], "What sort of letters would they be, Róisín?", "none", [
+    { person: R, situation: "offer_pending" },
+  ]),
+  t("H22", OFFICE, [P], "Is there any post for me at all, Peig?", "none", [
+    { person: P, situation: "message_for_them" },
+  ]),
+  t("H23", COTTAGE, [R], "How long is the road to the Letter Office from here?", "none", [
+    { person: R, situation: "carrying_for_them" },
+  ]),
+  t("H24", COTTAGE, [R], "Peig seems a fine woman, very sharp with the satchel.", "none", [
+    { person: R, situation: "delivered_for_them" },
+  ]),
+  t("H25", COTTAGE, [R], "I'll be passing the Letter Office on my way later.", "none", [
+    { person: R, situation: "carrying_for_them" },
+  ]),
 ];
 
 function send(person: number): Expected {

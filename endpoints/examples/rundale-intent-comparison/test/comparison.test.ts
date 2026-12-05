@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { cases, MICHEAL, OFFICE, PEIG, ROISIN } from "../src/cases.js";
@@ -27,7 +28,47 @@ describe("comparison input", () => {
       ...Array.from({ length: 35 }, (_, index) => `A${index + 1}`),
       ...Array.from({ length: 20 }, (_, index) => `B${index + 1}`),
       ...Array.from({ length: 19 }, (_, index) => `C${index + 1}`),
+      ...Array.from({ length: 25 }, (_, index) => `H${index + 1}`),
     ]);
+  });
+
+  it("keeps the held-out task lines out of the Endpoint definition and covers every choice", () => {
+    const definition = readFileSync(
+      fileURLToPath(
+        new URL("../../../../mods/rundale/endpoints/rundale-intent.v1.json", import.meta.url),
+      ),
+      "utf8",
+    );
+    const strings: string[] = [];
+    const walk = (value: unknown) => {
+      if (typeof value === "string") strings.push(value);
+      else if (Array.isArray(value)) value.forEach(walk);
+      else if (value !== null && typeof value === "object") Object.values(value).forEach(walk);
+    };
+    walk(JSON.parse(definition));
+    const heldOut = cases.filter((item) => item.id.startsWith("H"));
+    expect(heldOut.length).toBeGreaterThan(0);
+    for (const item of heldOut) {
+      const line = fold(item.line);
+      expect(
+        strings.some((text) => fold(text).includes(line)),
+        `${item.id} appears in the definition: ${item.line}`,
+      ).toBe(false);
+    }
+    for (const choice of [
+      "none",
+      "request",
+      "accept",
+      "decline",
+      "deliver",
+      "report_done",
+      "abandon",
+    ]) {
+      const count = heldOut.filter(
+        (item) => item.expected.kind === "task" && item.expected.choice === choice,
+      ).length;
+      expect(count, `held-out ${choice}`).toBeGreaterThanOrEqual(choice === "none" ? 5 : 2);
+    }
   });
 
   it("labels every choice of the task question at least twice, and none of them wrongly", () => {
