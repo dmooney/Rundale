@@ -157,7 +157,8 @@ fn event_involves_npc(npc_id: NpcId, event: &GameEvent) -> bool {
         | GameEvent::FestivalStarted { .. }
         | GameEvent::PlayerMoved { .. }
         | GameEvent::PlayerTaskAssigned { .. }
-        | GameEvent::PlayerTaskProgressed { .. } => false,
+        | GameEvent::PlayerTaskProgressed { .. }
+        | GameEvent::PlayerTaskTransitioned { .. } => false,
     }
 }
 
@@ -206,7 +207,8 @@ fn summarize_event_for_npc(npc_id: NpcId, event: &GameEvent) -> String {
         | GameEvent::FestivalStarted { .. }
         | GameEvent::PlayerMoved { .. }
         | GameEvent::PlayerTaskAssigned { .. }
-        | GameEvent::PlayerTaskProgressed { .. } => String::new(),
+        | GameEvent::PlayerTaskProgressed { .. }
+        | GameEvent::PlayerTaskTransitioned { .. } => String::new(),
     }
 }
 

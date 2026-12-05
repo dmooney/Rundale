@@ -2920,7 +2920,8 @@ async fn saves_of_every_prior_format_open_and_journal_turns() {
         ("format_4_save.db", 4, 0),
         ("format_5_save.db", 5, 0),
         ("format_6_save.db", 6, 0),
-        ("future_format_unknown_event_save.db", 8, 1),
+        ("format_7_save.db", 7, 0),
+        ("future_format_unknown_event_save.db", 9, 1),
     ] {
         let live = Live::rundale();
         let content = live.world.lock().await.content.clone();

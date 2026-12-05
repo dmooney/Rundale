@@ -306,6 +306,17 @@ fn project_event(event: &GameEvent) -> TurnEvent {
                 task.id.0, task.description, task.location.0
             )
         }
+        GameEvent::PlayerTaskTransitioned {
+            task, transition, ..
+        } => {
+            format!(
+                "Task #{} {} → {:?}: {}",
+                task.id.0,
+                transition.name(),
+                task.status,
+                task.description
+            )
+        }
         GameEvent::PlayerTaskProgressed { task, .. } => {
             format!(
                 "Task #{} → {:?}: {}",

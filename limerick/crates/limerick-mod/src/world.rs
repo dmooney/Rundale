@@ -16,10 +16,14 @@ pub fn world_state_from_mod(
         game_mod.start_date(),
     )?;
     world.content = Some(game_mod.content_identity());
-    validate_living_world(game_mod, &world)?;
+    let names = validate_living_world(game_mod, &world)?;
     // A new game starts with the mod's one gossip fact, known to its source
-    // alone. A resumed save restores its own network over this one.
+    // alone, and its one task, which its giver can offer. A resumed save
+    // restores its own network and keeps its own task copy over these.
     game_mod.living_world.seed_gossip(&mut world.gossip_network);
+    game_mod
+        .living_world
+        .seed_task(&mut world.player_progress, &names);
     Ok(world)
 }
 
@@ -31,10 +35,10 @@ pub fn world_state_from_mod(
 fn validate_living_world(
     game_mod: &GameMod,
     world: &limerick_world::WorldState,
-) -> Result<(), limerick_types::LimerickError> {
+) -> Result<std::collections::BTreeMap<u32, String>, limerick_types::LimerickError> {
     use limerick_types::LimerickError;
     if game_mod.living_world == crate::LivingWorld::default() {
-        return Ok(());
+        return Ok(std::collections::BTreeMap::new());
     }
     let npcs_path = game_mod.npcs_path();
     let text = std::fs::read_to_string(&npcs_path).map_err(|e| {
@@ -49,7 +53,11 @@ fn validate_living_world(
             npcs_path.display()
         ))
     })?;
-    let npcs = file.npcs.iter().map(|npc| npc.id).collect();
+    let npcs: std::collections::BTreeMap<u32, String> = file
+        .npcs
+        .iter()
+        .map(|npc| (npc.id, npc.name.clone()))
+        .collect();
     let locations = world.graph.location_ids().iter().map(|id| id.0).collect();
     game_mod
         .living_world
@@ -59,7 +67,8 @@ fn validate_living_world(
                 "invalid living-world facts in mod '{}': {e}",
                 game_mod.manifest.meta.id
             ))
-        })
+        })?;
+    Ok(npcs)
 }
 
 #[cfg(test)]
@@ -95,6 +104,36 @@ mod tests {
         assert!(game_mod.living_world.gossip.is_some());
         let world = world_state_from_mod(&game_mod).expect("shipped facts validate at load");
         assert_eq!(world.gossip_network.len(), 1);
+        let script = world.player_progress.script().expect("the task is seeded");
+        assert_eq!(script.giver_name, "Róisín Connolly");
+        assert_eq!(script.recipient_name, "Peig Hannigan");
+    }
+
+    #[test]
+    fn a_task_text_that_does_not_name_its_recipient_fails_the_mod_load() {
+        let mut bad = GameMod::load(&shipped_rundale()).unwrap().living_world;
+        bad.task.as_mut().unwrap().description = "Tell the post office to hold it.".into();
+        let tmp = rundale_with_living_world(&serde_json::to_string(&bad).unwrap());
+        let game_mod = GameMod::load(tmp.path()).unwrap();
+        let error = world_state_from_mod(&game_mod)
+            .err()
+            .expect("an unnamed recipient fails the load");
+        assert!(
+            error.to_string().contains("does not mention its recipient"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_task_recipient_who_does_not_exist_fails_the_mod_load() {
+        let mut bad = GameMod::load(&shipped_rundale()).unwrap().living_world;
+        bad.task.as_mut().unwrap().recipient = 4_242;
+        let tmp = rundale_with_living_world(&serde_json::to_string(&bad).unwrap());
+        let game_mod = GameMod::load(tmp.path()).unwrap();
+        let error = world_state_from_mod(&game_mod)
+            .err()
+            .expect("an unknown recipient fails the load");
+        assert!(error.to_string().contains("4242"), "{error}");
     }
 
     #[test]

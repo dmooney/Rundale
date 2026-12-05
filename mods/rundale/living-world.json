@@ -6,12 +6,20 @@
     "heard_at": "1820-03-19T15:00:00Z"
   },
   "task": {
+    "id": "hold-the-connollys-letters",
     "assigned_by": 3,
+    "recipient": 1,
     "location": 2,
     "description": "Tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until Róisín calls for it.",
-    "assigned": "Róisín asks the player to carry the message and the player agrees.",
-    "in_progress": "The player is at the Letter Office with the task still assigned.",
-    "completed": "The player gives Róisín's message to Peig at the Letter Office.",
-    "afterwards": "Peig and Róisín speak of the message as delivered."
+    "giver_errand": "tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until you call for it.",
+    "recipient_message": "asks you to hold any letter for the Connollys until she calls for it.",
+    "outcome": {
+      "after_days": 1,
+      "at": "08:00",
+      "giver_kept": "Peig held the letter as you asked; the stranger kept their word.",
+      "giver_false_claim": "The letter wasn't held; the stranger's word was false.",
+      "giver_never_brought": "The stranger never brought your message to Peig.",
+      "recipient_holding": "A letter came for the Connollys; you're holding it for Róisín."
+    }
   }
 }

@@ -356,6 +356,13 @@ impl CharacterLogManager {
                 let heading = format!("Task in progress at {}", location);
                 append_journal_entry(&self.player_log_path(), ts, Some(&heading), &body)?;
             }
+            GameEvent::PlayerTaskTransitioned {
+                task, transition, ..
+            } => {
+                let body = format!("*{}*\n\n{}\n", task.description, transition.name());
+                let heading = format!("Task from {}", name_of(task.assigned_by));
+                append_journal_entry(&self.player_log_path(), ts, Some(&heading), &body)?;
+            }
             GameEvent::WeatherChanged { new_weather, .. } => {
                 let body = format!("*Weather: {}*\n", new_weather);
                 append_journal_entry(&self.player_log_path(), ts, Some("Weather"), &body)?;
