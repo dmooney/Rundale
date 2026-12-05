@@ -1003,6 +1003,7 @@ mod tests {
             giver_false_claim: "f".into(),
             giver_never_brought: "n".into(),
             recipient_holding: "h".into(),
+            giver_errand: String::new(),
         });
         let now = world.clock.now();
         let seen = |world: &WorldState| {

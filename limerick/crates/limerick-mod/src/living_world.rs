@@ -55,6 +55,11 @@ pub struct TaskFact {
     pub location: u32,
     /// The work, as it is recorded in the player's task ledger.
     pub description: String,
+    /// The errand in the giver's own voice, as it follows "to " in what the
+    /// giver knows ("tell Peig Hannigan at the Letter Office to hold any
+    /// letter that comes for the Connollys until you call for it."). It names
+    /// the recipient too.
+    pub giver_errand: String,
     /// What the recipient is told, as it follows the giver's name ("asks you to
     /// hold any letter for the Connollys until she calls for it.").
     pub recipient_message: String,
@@ -132,6 +137,7 @@ impl LivingWorld {
             recipient_name: names.get(&task.recipient)?.clone(),
             site: LocationId(task.location),
             description: task.description.trim().to_string(),
+            giver_errand: task.giver_errand.trim().to_string(),
             recipient_message: task.recipient_message.trim().to_string(),
             outcome_after_days: task.outcome.after_days,
             outcome_minute_of_day: task.outcome.minute_of_day()?,
@@ -226,7 +232,16 @@ impl LivingWorld {
             if task.outcome.after_days > 7 {
                 return Err("task outcome is more than 7 days away".into());
             }
+            let errand = task.giver_errand.to_lowercase();
+            if !errand.contains(&recipient.to_lowercase())
+                && !errand.contains(&first.to_lowercase())
+            {
+                return Err(format!(
+                    "task giver_errand does not mention its recipient {recipient}"
+                ));
+            }
             for (name, text) in [
+                ("giver_errand", &task.giver_errand),
                 ("recipient_message", &task.recipient_message),
                 ("outcome giver_kept", &task.outcome.giver_kept),
                 ("outcome giver_false_claim", &task.outcome.giver_false_claim),
@@ -254,6 +269,7 @@ mod tests {
                    "heard_at": "1820-03-19T15:00:00Z"},
         "task": {"id": "carry-word", "assigned_by": 3, "recipient": 1, "location": 2,
                  "description": "Carry word to Peig Hannigan.",
+                 "giver_errand": "carry word to Peig Hannigan.",
                  "recipient_message": "asks you to hold her post.",
                  "outcome": {"after_days": 1, "at": "08:00",
                              "giver_kept": "k", "giver_false_claim": "f",

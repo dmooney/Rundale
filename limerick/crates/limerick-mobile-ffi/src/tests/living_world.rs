@@ -400,7 +400,7 @@ mod task {
     use super::*;
 
     const MESSAGE: &str = "The stranger told you Róisín Connolly asks you to hold any letter for the Connollys until she calls for it.";
-    const ASKING: &str = "You are asking the stranger to tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until Róisín calls for it.";
+    const ASKING: &str = "You are asking the stranger to tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until you call for it.";
     const AGREED: &str = "The stranger agreed to tell Peig Hannigan";
     const NO_WAY: &str =
         "The stranger says it is done, but you have no way yet to know if that is so.";

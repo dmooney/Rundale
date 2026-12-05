@@ -49,6 +49,12 @@ pub struct TaskScript {
     pub site: LocationId,
     /// The work, as the ledger records it and the giver says it.
     pub description: String,
+    /// The errand in the giver's own voice, as it follows "to " in the
+    /// giver's knowledge ("tell Peig Hannigan ... until you call for it").
+    /// Empty falls back to the description, which names the giver in the third
+    /// person.
+    #[serde(default)]
+    pub giver_errand: String,
     /// What the recipient is told, as it follows "{giver} " ("asks you to hold
     /// any letter for the Connollys until she calls for it.").
     pub recipient_message: String,
@@ -588,7 +594,11 @@ impl PlayerProgress {
             return Vec::new();
         };
         let life = &task.lifecycle;
-        let errand = errand_clause(&script.description);
+        let errand = if script.giver_errand.trim().is_empty() {
+            errand_clause(&script.description)
+        } else {
+            errand_clause(&script.giver_errand)
+        };
         let mut lines = Vec::new();
         if npc == script.giver {
             if life.knows(npc, TaskFact::Quit) {
@@ -646,7 +656,7 @@ impl PlayerProgress {
         let raw = self.next_task_id.max(after_existing).max(1);
         let following = raw.checked_add(1).ok_or(PlayerProgressError::IdExhausted)?;
         while self.tasks.len() >= MAX_PLAYER_TASKS {
-            let Some(ended) = self.tasks.iter().position(|task| task.status.is_terminal()) else {
+            let Some(ended) = self.tasks.iter().position(PlayerTask::is_evictable) else {
                 return Err(PlayerProgressError::ActiveTaskCapacity {
                     capacity: MAX_PLAYER_TASKS,
                 });
@@ -698,6 +708,7 @@ mod tests {
             giver_false_claim: "The letter wasn't held; the stranger's word was false.".into(),
             giver_never_brought: "The stranger never brought your message to Peig.".into(),
             recipient_holding: "A letter came for the Connollys; you're holding it for Róisín.".into(),
+            giver_errand: "tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until you call for it.".into(),
         }
     }
 
@@ -951,7 +962,7 @@ mod tests {
         assert_eq!(
             progress.knowledge_lines(GIVER),
             [
-                "You are asking the stranger to tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until Róisín calls for it."
+                "You are asking the stranger to tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until you call for it."
             ]
         );
         assert!(progress.knowledge_lines(RECIPIENT).is_empty());
@@ -1043,8 +1054,62 @@ mod tests {
         assert_eq!(replay.script_task(), Some(&declined));
     }
 
+    /// A full ledger evicts ended legacy tasks to make room but never an ended
+    /// authored task: dropping it would let the giver offer it again.
     #[test]
-    fn ended_tasks_are_evicted_before_active_ones_when_the_ledger_is_full() {
+    fn a_full_ledger_never_evicts_an_ended_authored_task() {
+        let mut progress = progress();
+        progress.offer_task(GIVER, at(20, 9, 0)).unwrap();
+        progress.accept_offer(GIVER, at(20, 9, 4)).unwrap();
+        progress.abandon(GIVER, at(20, 9, 5)).unwrap();
+        assert_eq!(status(&progress), Some(TaskStatus::Abandoned));
+        // Fill the ledger with ended legacy tasks, then keep assigning.
+        for n in 0..MAX_PLAYER_TASKS * 2 {
+            let id = progress
+                .assign_task(&format!("job {n}"), NpcId(9), LocationId(1), at(20, 10, 0))
+                .expect("an ended legacy task is evicted to make room");
+            let task = progress.task(id).unwrap().clone();
+            let mut ended = task;
+            ended.status = TaskStatus::Completed;
+            ended.lifecycle.rev = 1;
+            progress.apply_replayed_task(ended).unwrap();
+        }
+        assert_eq!(
+            status(&progress),
+            Some(TaskStatus::Abandoned),
+            "still there"
+        );
+        assert_eq!(
+            progress.offer_task(GIVER, at(21, 9, 0)),
+            Err(TaskError::WrongState(Some(TaskStatus::Abandoned))),
+            "the giver cannot offer an ended task again"
+        );
+
+        // With only authored and active records in a full ledger nothing is evicted.
+        let mut full = PlayerProgress::default();
+        full.seed_script(script());
+        full.offer_task(GIVER, at(20, 9, 0)).unwrap();
+        full.accept_offer(GIVER, at(20, 9, 1)).unwrap();
+        full.abandon(GIVER, at(20, 9, 2)).unwrap();
+        for n in 0..MAX_PLAYER_TASKS - 1 {
+            full.assign_task(
+                &format!("active {n}"),
+                NpcId(9),
+                LocationId(1),
+                at(20, 9, 3),
+            )
+            .unwrap();
+        }
+        assert_eq!(full.len(), MAX_PLAYER_TASKS);
+        assert!(matches!(
+            full.assign_task("one too many", NpcId(9), LocationId(1), at(20, 9, 4)),
+            Err(PlayerProgressError::ActiveTaskCapacity { .. })
+        ));
+        assert_eq!(status(&full), Some(TaskStatus::Abandoned));
+    }
+
+    #[test]
+    fn a_full_ledger_of_active_tasks_refuses_the_offer() {
         let mut progress = progress();
         for n in 0..MAX_PLAYER_TASKS {
             progress

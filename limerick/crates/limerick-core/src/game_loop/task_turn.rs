@@ -118,6 +118,7 @@ mod tests {
             giver_false_claim: "false".into(),
             giver_never_brought: "never".into(),
             recipient_holding: "holding".into(),
+            giver_errand: String::new(),
         });
         world
     }

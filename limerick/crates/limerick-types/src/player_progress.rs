@@ -98,6 +98,16 @@ pub struct PlayerTask {
     pub lifecycle: TaskLifecycle,
 }
 
+impl PlayerTask {
+    /// Whether a full ledger may drop this record to make room: an ended task
+    /// the old assignment path made. An ended authored task is never evicted,
+    /// or its giver could offer it again (the ledger is the only memory that
+    /// it was done).
+    pub fn is_evictable(&self) -> bool {
+        self.status.is_terminal() && self.lifecycle.script_id.is_none()
+    }
+}
+
 /// Errors returned when a task cannot safely be assigned.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PlayerProgressError {
@@ -183,9 +193,7 @@ impl PlayerProgress {
             .ok_or(PlayerProgressError::IdExhausted)?;
 
         while self.tasks.len() >= MAX_PLAYER_TASKS {
-            let Some(completed_index) =
-                self.tasks.iter().position(|task| task.status.is_terminal())
-            else {
+            let Some(completed_index) = self.tasks.iter().position(PlayerTask::is_evictable) else {
                 return Err(PlayerProgressError::ActiveTaskCapacity {
                     capacity: MAX_PLAYER_TASKS,
                 });
@@ -276,11 +284,7 @@ impl PlayerProgress {
         }
 
         while self.tasks.len() >= MAX_PLAYER_TASKS {
-            let Some(completed_index) = self
-                .tasks
-                .iter()
-                .position(|existing| existing.status.is_terminal())
-            else {
+            let Some(completed_index) = self.tasks.iter().position(PlayerTask::is_evictable) else {
                 return Err(PlayerProgressError::ActiveTaskCapacity {
                     capacity: MAX_PLAYER_TASKS,
                 });

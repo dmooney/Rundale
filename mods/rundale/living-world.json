@@ -11,6 +11,7 @@
     "recipient": 1,
     "location": 2,
     "description": "Tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until Róisín calls for it.",
+    "giver_errand": "tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until you call for it.",
     "recipient_message": "asks you to hold any letter for the Connollys until she calls for it.",
     "outcome": {
       "after_days": 1,
