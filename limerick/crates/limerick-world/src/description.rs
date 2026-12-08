@@ -77,7 +77,9 @@ fn template_sentences(template: &str) -> impl Iterator<Item = &str> {
 /// Formats the list of exits (neighboring locations) from a given location.
 ///
 /// Travel time for each exit is computed from coordinates at the given speed.
-/// Returns a string like "You can go to: Darcy's Pub (3 min on foot), The Church (6 min on foot)"
+/// An exit authored with a compass direction names it first (issue 2147).
+/// Returns a string like
+/// "You can go to: Darcy's Pub (east, 3 min on foot), The Church (6 min on foot)"
 pub fn format_exits(
     location_id: LocationId,
     graph: &WorldGraph,
@@ -91,11 +93,15 @@ pub fn format_exits(
 
     let exits: Vec<String> = neighbors
         .iter()
-        .filter_map(|(target_id, _conn)| {
+        .filter_map(|(target_id, conn)| {
             let minutes = graph.edge_travel_minutes(location_id, *target_id, speed_m_per_s);
+            let direction = conn
+                .direction
+                .map(|direction| format!("{direction}, "))
+                .unwrap_or_default();
             graph
                 .get(*target_id)
-                .map(|loc| format!("{} ({} min {})", loc.name, minutes, transport_label))
+                .map(|loc| format!("{} ({direction}{minutes} min {transport_label})", loc.name))
         })
         .collect();
 
@@ -269,7 +275,7 @@ mod tests {
                     "description_template": "X", "indoor": false, "public": true,
                     "lat": 53.618, "lon": -8.095,
                     "connections": [
-                        {"target": 2, "path_description": "lane"},
+                        {"target": 2, "path_description": "lane", "direction": "east"},
                         {"target": 3, "path_description": "boreen"}
                     ]
                 },
@@ -290,9 +296,11 @@ mod tests {
         let graph = WorldGraph::load_from_str(json).unwrap();
         let exits = format_exits(LocationId(1), &graph, 1.25, "on foot");
         assert!(exits.starts_with("You can go to: "));
-        assert!(exits.contains("Darcy's Pub"));
+        assert!(exits.contains("Darcy's Pub (east, "), "{exits}");
         assert!(exits.contains("min on foot"));
-        assert!(exits.contains("The Church"));
+        // An exit with no authored direction names none.
+        assert!(exits.contains("The Church ("), "{exits}");
+        assert!(!exits.contains("The Church (east"), "{exits}");
     }
 
     #[test]

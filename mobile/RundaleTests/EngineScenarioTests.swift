@@ -325,7 +325,7 @@ final class EngineScenarioTests: XCTestCase {
         await game.submit("/look")
         await game.waitForRow("A muddy road runs between low stone walls")
         await game.submit("/exits")
-        await game.waitForRow("Connolly Cottage (4 min on foot)")
+        await game.waitForRow("Connolly Cottage (west, 4 min on foot)")
         await game.submit("go to Connolly Cottage")
         await waitUntil { game.presenter.header.location == "Connolly Cottage" }
         await game.submit("/people")
@@ -340,6 +340,25 @@ final class EngineScenarioTests: XCTestCase {
         await waitUntil { game.presenter.header.location == "Kilteevan Village" }
         await game.submit("/exits")
         await game.waitForRow("Letter Office")
+    }
+
+    /// Compass words travel along the canonical exits with every Endpoint
+    /// request failing, so the moves are local (#2147).
+    func testCompassWordsTravelWithoutAnEndpoint() async throws {
+        try await game.launch(unreachableEndpoint: true)
+        await game.waitForRow(Self.opening)
+        XCTAssertEqual(game.presenter.header.location, "Kilteevan Village")
+
+        await game.submit("west")
+        await waitUntil { game.presenter.header.location == "Connolly Cottage" }
+        await game.submit("e")
+        await waitUntil { game.presenter.header.location == "Kilteevan Village" }
+        await game.submit("go east")
+        await waitUntil { game.presenter.header.location == "Letter Office" }
+        await game.submit("north")
+        await game.waitForRow("There's no way north from here.")
+        XCTAssertEqual(game.presenter.header.location, "Letter Office")
+        XCTAssertFalse(game.presenter.showsRetry, "No compass move needed an Endpoint")
     }
 
     /// Was `RundalePhase3UITests.testReplyNamingAnUnknownPersonIsCommittedAsWritten`.

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use limerick_types::{LimerickError, LocationId, NpcId};
+use limerick_types::{Direction, LimerickError, LocationId, NpcId};
 
 /// Declares whether a map location is grounded in a real place,
 /// author-pinned to a specific coordinate, or authored as fiction.
@@ -78,6 +78,11 @@ pub struct Connection {
     pub target: LocationId,
     /// Prose description of the path (e.g., "a narrow boreen lined with hawthorn").
     pub path_description: String,
+    /// The compass direction this exit leaves in, where the location's
+    /// prose gives one. Absent from the JSON means no direction, so mods
+    /// without directions load unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<Direction>,
     /// Optional weather hazard tag that gates or slows this edge when the
     /// world weather is severe. Defaults to [`Hazard::None`] when absent
     /// from the JSON so existing mods remain unchanged.

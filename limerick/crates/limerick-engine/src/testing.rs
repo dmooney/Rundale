@@ -1453,7 +1453,10 @@ impl GameTestHarness {
                 ActionResult::SystemCommand {
                     response: msg.to_string(),
                 }
-            } else if msg.contains("faintest notion") || msg.contains("You haven't") {
+            } else if msg.contains("faintest notion")
+                || msg.contains("You haven't")
+                || msg.starts_with("There's no way ")
+            {
                 let name = target.to_string();
                 ActionResult::NotFound { target: name }
             } else {
@@ -2205,6 +2208,22 @@ mod tests {
         let _after = h.time_of_day();
         // Clock was Morning, a short trip shouldn't change it
         assert_eq!(before, TimeOfDay::Morning);
+    }
+
+    /// Issue 2147: a compass word with no exit that way is not found, not
+    /// "already here", and the player stays put.
+    #[test]
+    fn test_move_no_exit_that_way_is_not_found() {
+        let mut h = GameTestHarness::new();
+        let before = h.player_location().to_string();
+        let result = h.execute("north");
+        assert_eq!(
+            result,
+            ActionResult::NotFound {
+                target: "north".to_string()
+            }
+        );
+        assert_eq!(h.player_location(), before);
     }
 
     #[test]

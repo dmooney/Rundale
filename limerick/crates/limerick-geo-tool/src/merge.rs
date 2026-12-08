@@ -297,6 +297,7 @@ mod tests {
                 target: limerick_core::world::LocationId(101),
                 path_description: "to B".to_string(),
                 hazard: Default::default(),
+                direction: None,
             });
         gen_b
             .data
@@ -305,6 +306,7 @@ mod tests {
                 target: limerick_core::world::LocationId(100),
                 path_description: "to A".to_string(),
                 hazard: Default::default(),
+                direction: None,
             });
 
         let generated = vec![gen_a, gen_b];
@@ -347,6 +349,7 @@ mod tests {
                 target: LocationId(101),
                 path_description: "to dropped duplicate".to_string(),
                 hazard: Default::default(),
+                direction: None,
             });
         let dropped = make_tracked(
             101,
@@ -380,6 +383,7 @@ mod tests {
                 target: LocationId(100),
                 path_description: "to kept generated".to_string(),
                 hazard: Default::default(),
+                direction: None,
             });
         curated
             .data
@@ -388,6 +392,7 @@ mod tests {
                 target: LocationId(101),
                 path_description: "to dropped duplicate".to_string(),
                 hazard: Default::default(),
+                direction: None,
             });
 
         let kept = make_tracked(100, "Kept Pub", DescriptionSource::Template, 53.6, -8.0);
@@ -420,6 +425,7 @@ mod tests {
                 target: LocationId(100),
                 path_description: "to curated market".to_string(),
                 hazard: Default::default(),
+                direction: None,
             });
         curated_origin
             .data
@@ -428,6 +434,7 @@ mod tests {
                 target: LocationId(200),
                 path_description: "to generated quay".to_string(),
                 hazard: Default::default(),
+                direction: None,
             });
 
         let curated_target = make_tracked(
@@ -498,6 +505,7 @@ mod tests {
                         target: limerick_core::world::LocationId(12),
                         path_description: "to pub".to_string(),
                         hazard: Default::default(),
+                        direction: None,
                     }],
                     associated_npcs: vec![],
                     mythological_significance: None,
@@ -519,6 +527,7 @@ mod tests {
                         target: limerick_core::world::LocationId(5),
                         path_description: "to church".to_string(),
                         hazard: Default::default(),
+                        direction: None,
                     }],
                     associated_npcs: vec![],
                     mythological_significance: None,

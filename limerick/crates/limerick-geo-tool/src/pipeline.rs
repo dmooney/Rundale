@@ -207,6 +207,7 @@ fn build_locations(
             target: to_id,
             path_description: conn.path_description.clone(),
             hazard: Default::default(),
+            direction: None,
         });
 
         // Reverse connection (bidirectional)
@@ -214,6 +215,7 @@ fn build_locations(
             target: from_id,
             path_description: conn.reverse_path_description.clone(),
             hazard: Default::default(),
+            direction: None,
         });
     }
 

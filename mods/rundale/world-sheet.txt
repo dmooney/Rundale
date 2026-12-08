@@ -6,7 +6,9 @@
 # START block
 #   time, location:      where and when a new game begins
 # Location blocks
-#   exits:               every destination reachable from the location
+#   exits:               every destination reachable from the location, as
+#                        "<direction> to <place>" (the compass word that
+#                        takes the player there, issue 2147)
 #   present at HH:MM:    who is present there at that time on the first day
 #                        (a location with no line for a listed time is empty)
 # NPC blocks (headed by first name)
@@ -46,17 +48,17 @@ START
  location: Kilteevan Village
 
 KILTEEVAN VILLAGE
- exits: Letter Office, Connolly Cottage
+ exits: east to Letter Office, west to Connolly Cottage
  present at 08:00: Peig
  present at 15:00: Mícheál, Róisín
 
 LETTER OFFICE
- exits: Kilteevan Village
+ exits: west to Kilteevan Village
  present at 10:00: Peig
  present at 15:00: Peig
 
 CONNOLLY COTTAGE
- exits: Kilteevan Village
+ exits: east to Kilteevan Village
  present at 08:00: Mícheál, Róisín
  present at 10:00: Mícheál, Róisín
 

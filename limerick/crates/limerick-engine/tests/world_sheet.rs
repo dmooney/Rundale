@@ -36,7 +36,8 @@ type Minute = u32;
 
 #[derive(Debug, Default)]
 struct SheetLocation {
-    exits: BTreeSet<String>,
+    /// Destination name to the compass direction that reaches it.
+    exits: BTreeMap<String, String>,
     present: BTreeMap<Minute, BTreeSet<String>>,
 }
 
@@ -127,6 +128,19 @@ fn parse_names(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// Parses `east to Letter Office, west to Connolly Cottage`.
+fn parse_exits(text: &str) -> BTreeMap<String, String> {
+    parse_names(text)
+        .into_iter()
+        .map(|exit| {
+            let (direction, place) = exit
+                .split_once(" to ")
+                .unwrap_or_else(|| panic!("exit {exit:?} is not `<direction> to <place>`"));
+            (place.to_string(), direction.to_string())
+        })
+        .collect()
+}
+
 /// Parses `07:00 Letter Office to Kilteevan Village`.
 fn parse_walk(text: &str) -> SheetWalk {
     let (time, route) = text
@@ -183,7 +197,7 @@ fn parse_sheet() -> Sheet {
             let location = sheet.locations.entry(heading.clone()).or_default();
             for (key, value) in fields {
                 if key == "exits" {
-                    location.exits = parse_names(&value);
+                    location.exits = parse_exits(&value);
                 } else if let Some(time) = key.strip_prefix("present at ") {
                     location
                         .present
@@ -329,15 +343,73 @@ fn exits_match_the_sheet() {
     let graph = &h.app.world.graph;
     for id in graph.location_ids() {
         let name = location_name(&h, id);
-        let exits: BTreeSet<String> = graph
+        let exits: BTreeMap<String, String> = graph
             .neighbors(id)
             .into_iter()
-            .map(|(target, _)| location_name(&h, target))
+            .map(|(target, conn)| {
+                let direction = conn
+                    .direction
+                    .unwrap_or_else(|| panic!("an exit from {name} has no direction"));
+                // The path prose, which travel narration walks, agrees with
+                // the direction the player types (issue 2147).
+                assert!(
+                    conn.path_description
+                        .split(|c: char| !c.is_alphabetic())
+                        .any(|word| word == direction.name()),
+                    "the exit {direction} from {name} reads {:?}",
+                    conn.path_description
+                );
+                (location_name(&h, target), direction.to_string())
+            })
             .collect();
         assert_eq!(
             exits,
             sheet.locations[&name.to_uppercase()].exits,
             "exits from {name}"
+        );
+    }
+}
+
+/// Every exit the sheet lists is reached by typing its compass word, the
+/// abbreviation and "go <direction>" alike (issue 2147).
+#[test]
+fn compass_words_walk_the_sheet_exits() {
+    let sheet = parse_sheet();
+    let mut h = harness();
+    for (from, location) in &sheet.locations {
+        for (place, direction) in &location.exits {
+            let abbreviation: String = direction.chars().take(1).collect();
+            for input in [direction.clone(), abbreviation, format!("go {direction}")] {
+                if h.player_location().to_uppercase() != *from {
+                    h.execute(&format!("go to {}", from.to_lowercase()));
+                }
+                assert_eq!(
+                    h.player_location().to_uppercase(),
+                    *from,
+                    "back at {from} before {input:?}"
+                );
+                h.execute(&input);
+                assert_eq!(h.player_location(), place, "{input:?} from {from}");
+            }
+        }
+    }
+}
+
+/// A compass word with no exit that way stays put and names the ways out,
+/// without falling through to dialogue (issue 2147).
+#[test]
+fn a_compass_word_with_no_exit_names_the_ways_out() {
+    let sheet = parse_sheet();
+    let mut h = harness();
+    let start = h.player_location().to_string();
+    h.execute("north");
+    assert_eq!(h.player_location(), start);
+    let reply = h.last_output();
+    assert!(reply.contains("There's no way north from here."), "{reply}");
+    for (place, direction) in &sheet.locations[&start.to_uppercase()].exits {
+        assert!(
+            reply.contains(&format!("{place} ({direction}, ")),
+            "{reply}"
         );
     }
 }

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use limerick_types::LimerickError;
+use limerick_types::{Direction, LimerickError, LocationId};
 
 use super::schema::{WorldGraph, WorldGraphFile};
 
@@ -53,6 +53,10 @@ impl WorldGraph {
     /// - No alias collides (case-insensitively) with another location's alias
     ///   or with a *different* location's canonical name, which would make
     ///   fuzzy name lookup ambiguous (TD-002)
+    /// - No two exits from a location share a compass direction, and the two
+    ///   halves of an edge that both carry one point opposite ways, so a
+    ///   compass word names at most one exit and walking back reverses it
+    ///   (issue 2147)
     ///
     /// Called automatically by [`WorldGraph::load_from_str`]; exposed publicly
     /// so the Limerick Designer editor can re-run it on an in-memory graph
@@ -86,6 +90,48 @@ impl WorldGraph {
         }
         self.validate_relative_anchors()?;
         self.validate_aliases()?;
+        self.validate_directions()?;
+        Ok(())
+    }
+
+    /// Validates authored exit directions (issue 2147): at most one exit
+    /// per direction from each location, and an edge whose two halves both
+    /// carry a direction points opposite ways. Run after the bidirectionality
+    /// check, so every reverse half exists.
+    fn validate_directions(&self) -> Result<(), LimerickError> {
+        // In id order, so a bad edge is always reported from the same side.
+        let mut ids: Vec<&LocationId> = self.locations.keys().collect();
+        ids.sort_by_key(|id| id.0);
+        for loc in ids.into_iter().map(|id| &self.locations[id]) {
+            let mut seen: HashMap<Direction, LocationId> = HashMap::new();
+            for conn in &loc.connections {
+                let Some(direction) = conn.direction else {
+                    continue;
+                };
+                if let Some(other) = seen.insert(direction, conn.target) {
+                    return Err(LimerickError::WorldGraph(format!(
+                        "{} has two exits {direction}: to {} and {}",
+                        loc.name, self.locations[&other].name, self.locations[&conn.target].name
+                    )));
+                }
+                let target = &self.locations[&conn.target];
+                let back = target
+                    .connections
+                    .iter()
+                    .find(|c| c.target == loc.id)
+                    .and_then(|c| c.direction);
+                if let Some(back) = back
+                    && back != direction.opposite()
+                {
+                    return Err(LimerickError::WorldGraph(format!(
+                        "the exit from {} to {} runs {direction}, but the way back runs {back}, not {}",
+                        loc.name,
+                        target.name,
+                        direction.opposite()
+                    )));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -653,5 +699,87 @@ mod tests {
     fn alias_equal_to_own_name_is_allowed() {
         let json = two_loc_json(r#", "aliases": ["Second", "second place"]"#);
         assert!(WorldGraph::load_from_str(&json).is_ok());
+    }
+
+    // ── Issue 2147: compass directions on exits ──────────────────────────────
+
+    /// A hub (1) with spokes to 2 and 3; each connection carries the given
+    /// direction JSON (empty for none), in the order hub→2, hub→3, 2→hub,
+    /// 3→hub.
+    fn spokes_json(dirs: [&str; 4]) -> String {
+        let conn = |target: u32, dir: &str| {
+            let dir = if dir.is_empty() {
+                String::new()
+            } else {
+                format!(r#", "direction": "{dir}""#)
+            };
+            format!(r#"{{"target": {target}, "path_description": "path"{dir}}}"#)
+        };
+        let loc = |id: u32, name: &str, conns: String| {
+            format!(
+                r#"{{"id": {id}, "name": "{name}", "description_template": "{name}",
+                    "indoor": false, "public": true, "connections": [{conns}]}}"#
+            )
+        };
+        format!(
+            r#"{{"locations": [{}, {}, {}]}}"#,
+            loc(
+                1,
+                "Hub",
+                format!("{}, {}", conn(2, dirs[0]), conn(3, dirs[1]))
+            ),
+            loc(2, "Eastend", conn(1, dirs[2])),
+            loc(3, "Westend", conn(1, dirs[3])),
+        )
+    }
+
+    #[test]
+    fn directions_load_and_round_trip() {
+        let graph =
+            WorldGraph::load_from_str(&spokes_json(["east", "west", "west", "east"])).unwrap();
+        let (target, conn) = graph
+            .exit_in_direction(LocationId(1), Direction::West)
+            .expect("an exit west");
+        assert_eq!(target, LocationId(3));
+        assert_eq!(conn.direction, Some(Direction::West));
+        assert!(
+            graph
+                .exit_in_direction(LocationId(1), Direction::North)
+                .is_none()
+        );
+
+        let json = serde_json::to_string(&graph.get(LocationId(1)).unwrap().connections).unwrap();
+        assert!(json.contains(r#""direction":"east""#), "{json}");
+    }
+
+    #[test]
+    fn an_exit_without_a_direction_serializes_without_one() {
+        let graph = WorldGraph::load_from_str(&spokes_json(["", "", "", ""])).unwrap();
+        let json = serde_json::to_string(&graph.get(LocationId(1)).unwrap().connections).unwrap();
+        assert!(!json.contains("direction"), "{json}");
+    }
+
+    #[test]
+    fn two_exits_the_same_way_are_rejected() {
+        let err = WorldGraph::load_from_str(&spokes_json(["east", "east", "west", "west"]))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Hub has two exits east"), "{err}");
+    }
+
+    #[test]
+    fn a_way_back_that_is_not_opposite_is_rejected() {
+        let err = WorldGraph::load_from_str(&spokes_json(["east", "west", "north", "east"]))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("runs east, but the way back runs north"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_direction_on_one_half_only_is_allowed() {
+        assert!(WorldGraph::load_from_str(&spokes_json(["east", "", "", ""])).is_ok());
     }
 }

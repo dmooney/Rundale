@@ -425,6 +425,51 @@ fn returning_somewhere_lists_who_is_there_without_repeating_the_description() {
     assert!(described, "look still describes the room: {looked}");
 }
 
+/// Issue 2147: compass words move the player along the canonical world's
+/// exits locally, with no Endpoint call: a move each way between the
+/// village and both other places, an abbreviation, "go"/"head" forms, and a
+/// direction with no exit, which names the ways out instead of becoming
+/// dialogue. The position survives a relaunch.
+#[test]
+fn compass_words_move_along_the_exits_without_an_endpoint_call() {
+    fn scene(game: &Game) -> Value {
+        game.snapshot()["readModel"]["scene"]["name"].clone()
+    }
+    fn walk(game: &Game, text: &str, place: &str) {
+        let moved = game.submit(text);
+        assert_eq!(moved["terminalOutcome"], "succeeded", "{text}: {moved}");
+        assert!(game.pending().is_null(), "{text} made an Endpoint call");
+        let (title, _) = arrival(&moved);
+        assert_eq!(title, place, "{text}");
+        assert_eq!(scene(game), place, "{text}");
+    }
+
+    let (mut game, _) = Game::new();
+    assert_eq!(scene(&game), "Kilteevan Village");
+    walk(&game, "west", "Connolly Cottage");
+    walk(&game, "east", "Kilteevan Village");
+    walk(&game, "go east", "Letter Office");
+    walk(&game, "w", "Kilteevan Village");
+    walk(&game, "head west", "Connolly Cottage");
+
+    // No way north: a local reply naming the ways out, and no move.
+    let reply = command(&game, "north");
+    assert!(reply.contains("There's no way north from here."), "{reply}");
+    assert!(
+        reply.contains("Kilteevan Village (east, "),
+        "names the way out: {reply}"
+    );
+    assert_eq!(scene(&game), "Connolly Cottage");
+
+    // `/exits` names the direction of each way out.
+    let exits = command(&game, "/exits");
+    assert!(exits.contains("Kilteevan Village (east, "), "{exits}");
+
+    game.relaunch();
+    assert_eq!(scene(&game), "Connolly Cottage");
+    walk(&game, "e", "Kilteevan Village");
+}
+
 // Oracle: `successful_candidate_commits_one_exchange_and_retry_is_rejected`,
 // `acceptance_precedes_endpoint_and_has_grounding`, and RundaleKit
 // `testCompletionCommitsAndLateOldAttemptCannotWin`.

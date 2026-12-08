@@ -4,7 +4,7 @@ use super::resolve::{
     MovementResult, WeatherEffect, resolve_movement, resolve_movement_with_weather, weather_effect,
 };
 use super::transport_apply::build_travel_narration;
-use crate::graph::{Connection, Hazard, WorldGraph};
+use crate::graph::{Connection, Direction, Hazard, WorldGraph};
 use crate::transport::TransportMode;
 use limerick_types::{LocationId, Weather};
 
@@ -238,8 +238,8 @@ fn hazard_graph() -> WorldGraph {
                 "indoor": false, "public": true,
                 "lat": 53.618, "lon": -8.095,
                 "connections": [
-                    {"target": 2, "path_description": "a short lane"},
-                    {"target": 3, "path_description": "a winding boreen over a ford", "hazard": "flood"},
+                    {"target": 2, "path_description": "a short lane", "direction": "east"},
+                    {"target": 3, "path_description": "a winding boreen over a ford", "hazard": "flood", "direction": "north"},
                     {"target": 5, "path_description": "the long road around"}
                 ]
             },
@@ -249,7 +249,7 @@ fn hazard_graph() -> WorldGraph {
                 "indoor": true, "public": true,
                 "lat": 53.6195, "lon": -8.0925,
                 "connections": [
-                    {"target": 1, "path_description": "back to the crossroads"}
+                    {"target": 1, "path_description": "back to the crossroads", "direction": "west"}
                 ]
             },
             {
@@ -258,7 +258,7 @@ fn hazard_graph() -> WorldGraph {
                 "indoor": false, "public": true,
                 "lat": 53.6215, "lon": -8.099,
                 "connections": [
-                    {"target": 1, "path_description": "the boreen back over the ford", "hazard": "flood"},
+                    {"target": 1, "path_description": "the boreen back over the ford", "hazard": "flood", "direction": "south"},
                     {"target": 4, "path_description": "through gorse", "hazard": "exposed"},
                     {"target": 5, "path_description": "the long road back"}
                 ]
@@ -481,6 +481,7 @@ fn test_weather_effect_table() {
         target: LocationId(2),
         path_description: String::new(),
         hazard: Hazard::Flood,
+        direction: None,
     };
     assert!(matches!(
         weather_effect(&flood_conn, Weather::Storm),
@@ -517,4 +518,76 @@ fn test_weather_effect_table() {
         weather_effect(&exposed_conn, Weather::Storm),
         WeatherEffect::Slowed { .. }
     ));
+}
+
+// ── Issue 2147: compass-direction travel ────────────────────────────────────
+
+#[test]
+fn a_compass_word_walks_the_exit_authored_that_way() {
+    let graph = hazard_graph();
+    for target in ["north", "N", "the north"] {
+        match resolve_movement_with_weather(
+            target,
+            &graph,
+            LocationId(1),
+            &walking(),
+            Weather::Clear,
+        ) {
+            MovementResult::Arrived {
+                destination,
+                path,
+                narration,
+                ..
+            } => {
+                assert_eq!(destination, LocationId(3), "{target}");
+                assert_eq!(path, vec![LocationId(1), LocationId(3)], "{target}");
+                // The narration walks the path authored for that exit.
+                assert!(narration.contains("over a ford"), "{narration}");
+            }
+            other => panic!("{target}: expected Arrived, got {other:?}"),
+        }
+    }
+    // And back the opposite way.
+    match resolve_movement("west", &graph, LocationId(2), &walking()) {
+        MovementResult::Arrived { destination, .. } => assert_eq!(destination, LocationId(1)),
+        other => panic!("expected Arrived, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_compass_word_with_no_exit_that_way_names_the_direction() {
+    let graph = hazard_graph();
+    assert_eq!(
+        resolve_movement("south", &graph, LocationId(1), &walking()),
+        MovementResult::NoExitThatWay(Direction::South)
+    );
+    // The long-road exit has no authored direction, so no compass word
+    // reaches it, and a direction is never read as a place name.
+    assert_eq!(
+        resolve_movement_with_weather("nw", &graph, LocationId(1), &walking(), Weather::Clear),
+        MovementResult::NoExitThatWay(Direction::Northwest)
+    );
+}
+
+#[test]
+fn a_compass_exit_closed_by_weather_is_refused_not_detoured() {
+    let graph = hazard_graph();
+    // By name, the storm reroutes round the long road,
+    assert!(matches!(
+        resolve_movement_with_weather("church", &graph, LocationId(1), &walking(), Weather::Storm),
+        MovementResult::Arrived { .. }
+    ));
+    // but "north" means the ford, and the ford is under water.
+    match resolve_movement_with_weather("north", &graph, LocationId(1), &walking(), Weather::Storm)
+    {
+        MovementResult::BlockedByWeather {
+            destination,
+            hazard,
+            ..
+        } => {
+            assert_eq!(destination, LocationId(3));
+            assert_eq!(hazard, Hazard::Flood);
+        }
+        other => panic!("expected BlockedByWeather, got {other:?}"),
+    }
 }

@@ -7,7 +7,7 @@
 use super::transport_apply::{
     blocked_or_fallback, build_travel_narration, build_weather_narration, weather_adjusted_travel,
 };
-use crate::graph::{Connection, Hazard, WorldGraph};
+use crate::graph::{Connection, Direction, Hazard, WorldGraph};
 use crate::transport::TransportMode;
 use limerick_types::{LocationId, Weather};
 
@@ -29,6 +29,9 @@ pub enum MovementResult {
     NotFound(String),
     /// The player is already at the target location.
     AlreadyHere,
+    /// The target was a compass direction, and no exit from here runs that
+    /// way (issue 2147). The caller names the ways out instead.
+    NoExitThatWay(Direction),
     /// A route to the destination exists in fair weather, but the current
     /// weather has closed every path. The player learns *why* they cannot
     /// go, and is expected to wait the weather out.
@@ -106,16 +109,43 @@ pub fn weather_effect(conn: &Connection, weather: Weather) -> WeatherEffect {
     }
 }
 
-/// Looks up a destination by name and checks for identity.
+/// Where a movement target points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Target {
+    /// A named destination, reached by the shortest open route.
+    Place(LocationId),
+    /// The neighbour along the exit authored in a compass direction: the
+    /// journey is that one exit, never a detour (issue 2147).
+    Exit(LocationId),
+}
+
+impl Target {
+    pub(super) fn id(self) -> LocationId {
+        match self {
+            Target::Place(id) | Target::Exit(id) => id,
+        }
+    }
+}
+
+/// Looks up a destination by compass direction or by name, and checks for
+/// identity.
 ///
-/// Returns `Ok(destination_id)` when the target resolves to a different
-/// location than the current one. Returns `Err(MovementResult)` for
-/// early-exit cases (not found or already here).
+/// A compass word or abbreviation ("west", "w") resolves only to the exit
+/// from `current` authored in that direction, never to a place by name.
+/// Returns `Ok(target)` when the target resolves to a different location
+/// than the current one. Returns `Err(MovementResult)` for early-exit cases
+/// (no exit that way, not found, or already here).
 pub(super) fn resolve_target(
     target: &str,
     graph: &WorldGraph,
     current: LocationId,
-) -> Result<LocationId, MovementResult> {
+) -> Result<Target, MovementResult> {
+    if let Some(direction) = Direction::parse(target) {
+        return match graph.exit_in_direction(current, direction) {
+            Some((id, _)) => Ok(Target::Exit(id)),
+            None => Err(MovementResult::NoExitThatWay(direction)),
+        };
+    }
     let destination_id = match graph.find_by_name(target) {
         Some(id) => id,
         None => return Err(MovementResult::NotFound(target.to_string())),
@@ -123,29 +153,34 @@ pub(super) fn resolve_target(
     if destination_id == current {
         return Err(MovementResult::AlreadyHere);
     }
-    Ok(destination_id)
+    Ok(Target::Place(destination_id))
 }
 
 /// Resolves a movement intent target to a `MovementResult`.
 ///
-/// Uses fuzzy name matching to find the destination, then BFS to find
-/// the shortest path. Travel time is calculated from coordinates using
-/// the given transport mode's speed. Narration includes the transport label.
+/// Uses a compass direction or fuzzy name matching to find the destination,
+/// then BFS to find the shortest path. Travel time is calculated from
+/// coordinates using the given transport mode's speed. Narration includes
+/// the transport label.
 pub fn resolve_movement(
     target: &str,
     graph: &WorldGraph,
     current: LocationId,
     transport: &TransportMode,
 ) -> MovementResult {
-    let destination_id = match resolve_target(target, graph, current) {
-        Ok(id) => id,
+    let target_found = match resolve_target(target, graph, current) {
+        Ok(found) => found,
         Err(result) => return result,
     };
+    let destination_id = target_found.id();
 
-    // Find shortest path
-    let path = match graph.shortest_path(current, destination_id) {
-        Some(p) => p,
-        None => return MovementResult::NotFound(target.to_string()),
+    // Find shortest path; a compass exit is its own one-step path.
+    let path = match target_found {
+        Target::Exit(id) => vec![current, id],
+        Target::Place(_) => match graph.shortest_path(current, destination_id) {
+            Some(p) => p,
+            None => return MovementResult::NotFound(target.to_string()),
+        },
     };
 
     // Calculate total travel time from coordinates
@@ -179,10 +214,25 @@ pub fn resolve_movement_with_weather(
     transport: &TransportMode,
     weather: Weather,
 ) -> MovementResult {
-    let destination_id = match resolve_target(target, graph, current) {
-        Ok(id) => id,
+    let target_found = match resolve_target(target, graph, current) {
+        Ok(found) => found,
         Err(result) => return result,
     };
+    let destination_id = target_found.id();
+
+    // A compass exit is walked as authored: when the weather closes it,
+    // the player is told so rather than sent round another way.
+    if let Target::Exit(id) = target_found
+        && let Some(conn) = graph.connection_between(current, id)
+        && let WeatherEffect::Impassable { reason } = weather_effect(conn, weather)
+    {
+        return MovementResult::BlockedByWeather {
+            destination: id,
+            hazard: conn.hazard,
+            weather,
+            reason: reason.to_string(),
+        };
+    }
 
     let path = match graph.shortest_path_filtered(current, destination_id, |_from, _to, c| {
         !matches!(weather_effect(c, weather), WeatherEffect::Impassable { .. })

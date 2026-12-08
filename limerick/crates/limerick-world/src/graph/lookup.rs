@@ -5,7 +5,7 @@
 use strsim::jaro_winkler;
 
 use limerick_config::WorldConfig;
-use limerick_types::LocationId;
+use limerick_types::{Direction, LocationId};
 
 use super::schema::{Connection, LocationData, WorldGraph};
 
@@ -49,6 +49,20 @@ impl WorldGraph {
                 .collect(),
             None => Vec::new(),
         }
+    }
+
+    /// The exit from `id` authored in `direction`, if there is one.
+    ///
+    /// Validation allows at most one exit per direction from a location,
+    /// so the answer is never ambiguous.
+    pub fn exit_in_direction(
+        &self,
+        id: LocationId,
+        direction: Direction,
+    ) -> Option<(LocationId, &Connection)> {
+        self.neighbors(id)
+            .into_iter()
+            .find(|(_, conn)| conn.direction == Some(direction))
     }
 
     /// Finds a location by name using case-insensitive fuzzy matching.
