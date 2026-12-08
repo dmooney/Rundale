@@ -13,11 +13,13 @@
             "connections": [
                 {
                     "target": 2,
-                    "path_description": "a short lane east to the whitewashed Letter Office"
+                    "path_description": "a short lane east to the whitewashed Letter Office",
+                    "direction": "east"
                 },
                 {
                     "target": 3,
-                    "path_description": "a rutted boreen west to Connolly Cottage"
+                    "path_description": "a rutted boreen west to Connolly Cottage",
+                    "direction": "west"
                 }
             ],
             "lat": 53.632544989054054,
@@ -47,7 +49,8 @@
             "connections": [
                 {
                     "target": 1,
-                    "path_description": "the lane back west to the village road"
+                    "path_description": "the lane back west to the village road",
+                    "direction": "west"
                 }
             ],
             "lat": 53.6330845820176,
@@ -83,7 +86,8 @@
             "connections": [
                 {
                     "target": 1,
-                    "path_description": "the boreen climbing east to the village road"
+                    "path_description": "the boreen climbing east to the village road",
+                    "direction": "east"
                 }
             ],
             "lat": 53.63218526041169,

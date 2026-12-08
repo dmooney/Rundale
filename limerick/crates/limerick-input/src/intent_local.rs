@@ -4,6 +4,7 @@
 //! requiring a network round-trip to the LLM provider.
 
 use crate::intent_types::{AtmosphericTopic, IntentKind, PlayerIntent};
+use limerick_types::Direction;
 
 /// Detects a grounded atmospheric subject in free-form player input.
 ///
@@ -334,6 +335,21 @@ fn contains_world_listening_phrase(words: &[&str]) -> bool {
 pub fn parse_intent_local(raw_input: &str) -> Option<PlayerIntent> {
     let trimmed = raw_input.trim();
     let lower = trimmed.to_lowercase();
+
+    // A bare compass word or abbreviation ("west", "w", "north-east") is
+    // movement along the exit authored that way (issue 2147). "go west" and
+    // "head west" reach the same place through the move verbs below; the
+    // world graph resolves the direction, so this only recognises it.
+    let bare = trimmed.trim_end_matches(['.', '!']);
+    if Direction::parse(bare).is_some() {
+        return Some(PlayerIntent {
+            intent: IntentKind::Move,
+            target: Some(bare.trim().to_string()),
+            dialogue: None,
+            atmosphere: None,
+            raw: raw_input.to_string(),
+        });
+    }
 
     // Movement patterns — multi-word phrases checked first (longest match wins),
     // then single-verb prefixes. Covers common, colloquial, and unusual verbs.
@@ -1259,6 +1275,34 @@ mod tests {
         let intent = parse_intent_local("move to the church").unwrap();
         assert_eq!(intent.intent, IntentKind::Move);
         assert_eq!(intent.target, Some("the church".to_string()));
+    }
+    /// Issue 2147: a compass word, bare or after a move verb, is local
+    /// movement whose target is the direction, for the world graph to
+    /// resolve against the exits.
+    #[test]
+    fn test_local_parse_compass_directions() {
+        for (input, target) in [
+            ("west", "west"),
+            ("W", "W"),
+            ("north-east.", "north-east"),
+            ("ne", "ne"),
+            ("go west", "west"),
+            ("head west", "west"),
+            ("walk east", "east"),
+            ("go w", "w"),
+        ] {
+            let intent = parse_intent_local(input).unwrap_or_else(|| panic!("{input}"));
+            assert_eq!(intent.intent, IntentKind::Move, "{input}");
+            assert_eq!(intent.target.as_deref(), Some(target), "{input}");
+        }
+        // Compass words inside a sentence stay with the usual rules.
+        let intent = parse_intent_local("is the west road dry?");
+        assert!(
+            intent
+                .as_ref()
+                .is_none_or(|intent| intent.intent != IntentKind::Move),
+            "{intent:?}"
+        );
     }
     #[test]
     fn test_local_parse_head_to() {

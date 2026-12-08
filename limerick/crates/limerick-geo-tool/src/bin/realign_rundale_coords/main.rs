@@ -228,6 +228,7 @@ mod tests {
                     target: LocationId(2),
                     path_description: "".to_string(),
                     hazard: Default::default(),
+                    direction: None,
                 }],
                 lat: 53.0,
                 lon: -8.0,
@@ -249,6 +250,7 @@ mod tests {
                     target: LocationId(1),
                     path_description: "".to_string(),
                     hazard: Default::default(),
+                    direction: None,
                 }],
                 lat: 53.1,
                 lon: -8.1,
@@ -291,6 +293,7 @@ mod tests {
             target: LocationId(1),
             path_description: "to anchor".to_string(),
             hazard: Default::default(),
+            direction: None,
         });
 
         resolve_relative_positions(&mut locations).unwrap();

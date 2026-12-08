@@ -24,4 +24,5 @@ mod schema;
 
 // Re-export the full public API so that all call sites outside this module
 // continue to use the same paths (e.g. `limerick_world::graph::WorldGraph`).
+pub use limerick_types::Direction;
 pub use schema::{Connection, GeoKind, Hazard, LocationData, RelativeRef, WorldGraph};

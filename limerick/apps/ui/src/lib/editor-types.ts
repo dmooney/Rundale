@@ -73,9 +73,21 @@ export interface NpcFile {
 
 export type Hazard = 'none' | 'flood' | 'lakeshore' | 'exposed';
 
+export type Direction =
+	| 'north'
+	| 'northeast'
+	| 'east'
+	| 'southeast'
+	| 'south'
+	| 'southwest'
+	| 'west'
+	| 'northwest';
+
 export interface Connection {
 	target: number;
 	path_description: string;
+	/** Compass direction the exit leaves in; typed by the player as "west" or "w" (#2147). */
+	direction?: Direction;
 	hazard?: Hazard;
 }
 

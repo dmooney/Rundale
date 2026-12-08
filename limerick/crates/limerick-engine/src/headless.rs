@@ -2078,6 +2078,15 @@ async fn handle_headless_movement(app: &mut App, target: &str) {
             );
             println!("{}", exits);
         }
+        MovementResult::NoExitThatWay(direction) => {
+            let exits = format_exits(
+                app.world.player_location,
+                &app.world.graph,
+                transport.speed_m_per_s,
+                &transport.label,
+            );
+            println!("There's no way {direction} from here. {exits}");
+        }
         MovementResult::BlockedByWeather {
             weather, reason, ..
         } => {

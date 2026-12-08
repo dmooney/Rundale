@@ -421,6 +421,25 @@ pub fn apply_movement(
             }
         }
 
+        MovementResult::NoExitThatWay(direction) => {
+            let exits = format_exits(
+                world.player_location,
+                &world.graph,
+                transport.speed_m_per_s,
+                &transport.label,
+            );
+            let text = format!("There's no way {direction} from here. {exits}");
+            world.log(text.clone());
+            GameEffects {
+                messages: vec![GameMessage {
+                    source: "system",
+                    subtype: None,
+                    text,
+                }],
+                ..Default::default()
+            }
+        }
+
         MovementResult::BlockedByWeather {
             weather, reason, ..
         } => {

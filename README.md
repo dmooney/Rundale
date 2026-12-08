@@ -116,7 +116,7 @@ so newer clarification and request-lifecycle behavior is marked Planned there.
 | Accessible graphical controls                                                    | Implemented | Implemented | Implemented | Not planned  | Not planned |
 | Canonical three-location / three-NPC world                                       | Implemented | Implemented | Implemented | Implemented  | Implemented |
 | Location graph, named travel and fuzzy resolution                                | Implemented | Implemented | Implemented | Implemented  | Implemented |
-| Compass-direction travel on iPhone (#2147)                                       | Planned     | Implemented | Implemented | Implemented  | Implemented |
+| Compass-direction travel on iPhone (#2147)                                       | Implemented | Implemented | Implemented | Implemented  | Implemented |
 | Real, pinned and fictional geography / relative anchors                          | Implemented | Implemented | Implemented | Implemented  | Implemented |
 | Game clock and deterministic NPC schedules                                       | Implemented | Implemented | Implemented | Implemented  | Implemented |
 | Configurable clock speed (/speed)                                                | Not planned | Implemented | Implemented | Implemented  | Implemented |
@@ -185,9 +185,8 @@ Mobile details:
   to?" (with All), and no line is answered with "not here". The iPhone reads who
   a line is for with Jev; desktop, browser and the HTTP CLI have no decision
   model, so there the player answers with an @tag or chip.
-- [#2147](https://github.com/dmooney/Rundale/issues/2147),
-  [#2143](https://github.com/dmooney/Rundale/issues/2143) and
-  [#2128](https://github.com/dmooney/Rundale/issues/2128) track travel and conversation improvements.
+- [#2143](https://github.com/dmooney/Rundale/issues/2143) and
+  [#2128](https://github.com/dmooney/Rundale/issues/2128) track conversation improvements.
 
 The [Limerick capability reference](docs/limerick-feature-reference.md) retains the
 detailed engine inventory, including modding, Designer, geo/NPC authoring tools,

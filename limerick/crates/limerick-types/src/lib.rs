@@ -6,6 +6,7 @@
 pub mod content;
 pub mod conversation;
 pub mod dice;
+pub mod direction;
 pub mod error;
 pub mod events;
 pub mod gossip;
@@ -21,6 +22,7 @@ pub use conversation::{
     RememberedObjectAttributeKind, RememberedObjectFact,
 };
 pub use dice::{DiceRoll, fixed_n, seeded_n};
+pub use direction::Direction;
 pub use error::LimerickError;
 pub use events::{ContextEventEnvelope, EventBus, GameEvent, ReactionDirection};
 pub use gossip::{GossipItem, GossipNetwork, Knowledge};
