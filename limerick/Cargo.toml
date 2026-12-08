@@ -90,7 +90,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 hf-hub = { version = "0.5", default-features = false, features = ["tokio"] }
 
 # Database
-rusqlite = { version = "0.42", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 # Time and dates
 chrono = { version = "0.4", features = ["serde"] }
@@ -127,7 +127,7 @@ wiremock = "0.6"
 tokio-test = "0.4"
 serial_test = "4"
 rand_chacha = "0.10"
-windows-sys = "0.61"
+windows-sys = "0.101"
 libc = "0.2"
 
 [profile.release]
