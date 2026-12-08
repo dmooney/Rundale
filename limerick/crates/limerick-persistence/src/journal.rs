@@ -301,6 +301,7 @@ mod tests {
             started_at: None,
             completed_at: None,
             last_matching_action: None,
+            lifecycle: Default::default(),
         }
     }
 
@@ -456,6 +457,7 @@ mod tests {
             status: TaskStatus::InProgress,
             started_at: Some(task_time(11)),
             last_matching_action: Some("I dig over the potato patch.".to_string()),
+            lifecycle: Default::default(),
             ..task
         };
 
@@ -485,6 +487,7 @@ mod tests {
             status: TaskStatus::InProgress,
             started_at: Some(task_time(11)),
             last_matching_action: Some("I dig over the potato patch.".to_string()),
+            lifecycle: Default::default(),
             ..assigned.clone()
         };
         let assigned_event = WorldEvent::PlayerTaskStateChanged { task: assigned };
@@ -545,6 +548,7 @@ mod tests {
             status: TaskStatus::Completed,
             completed_at: Some(task_time(12)),
             last_matching_action: Some("The engine confirms the patch is dug.".to_string()),
+            lifecycle: Default::default(),
             ..in_progress
         };
 

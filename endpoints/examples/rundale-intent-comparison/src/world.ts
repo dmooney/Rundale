@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { ERRAND } from "./cases.js";
 import type { Fixture, LabelledCase } from "./cases.js";
 import { MARY, PEIG, ROISIN } from "./cases.js";
 
@@ -184,6 +185,8 @@ export interface AddresseeInput {
     residents: string[];
   }[];
   phrases: { optionId: string; text: string }[];
+  /** What the player has going with each person present (issue 2308). */
+  tasks: { person: string; situation: string; errand: string }[];
 }
 
 export interface BuiltInput {
@@ -288,6 +291,11 @@ export function buildInput(
         : [],
       places: placeOptions,
       phrases: phraseOptions,
+      tasks: (item.tasks ?? []).map(({ person, situation }) => ({
+        person: people.get(person)!.name,
+        situation,
+        errand: ERRAND,
+      })),
     },
     people: optionPeople,
     references,

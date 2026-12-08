@@ -55,7 +55,7 @@ new game that must give the same before and after.
 | P6-03 | `living-world-gossip-spread` | Gossip   | Passes on this checkout |
 | P6-04 | `living-world-weather`       | Weather  | Passes on this checkout |
 | P6-05 | `living-world-movement`      | Movement | Passes on this checkout |
-| P6-06 | `living-world-task`          | Task     | Pending #2308           |
+| P6-06 | `living-world-task`          | Task     | Passes on this checkout |
 
 ### P6-01 Memory ([#2196](https://github.com/dmooney/Rundale/issues/2196))
 
@@ -142,26 +142,39 @@ outdoor place in light rain, heavy rain or a storm goes home instead.
 
 ### P6-06 Task ([#2308](https://github.com/dmooney/Rundale/issues/2308))
 
-The engine has a durable task ledger, but nothing yet creates the authored
-task's record, completes it, or shows it on the phone. The case reads the ledger
-through `/debug tasks`, which [#2308](https://github.com/dmooney/Rundale/issues/2308) must
-provide (or this case changes with the seam it chooses). Stages are the
-`TASK` block of the world sheet.
+The engine runs the authored task as a lifecycle on its durable ledger:
+`Offered -> Assigned -> Delivered -> Completed` (verified), or
+`Abandoned { Quit | Expired }`, or `Failed` (a claim of done the outcome showed
+false). Every step is the intent Endpoint's `task` answer (`request`, `accept`,
+`decline`, `deliver`, `report_done`, `abandon`) acted on by the engine only
+above its confidence threshold and only when valid in the current state. The
+outcome is the world pump's: a letter for the Connollys arrives at the Letter
+Office at 08:00 the day after the task is taken on. The case reads the ledger
+through `/debug tasks`, which shows the true state and what each NPC knows.
+Requirements and decisions: [Task engine requirements](../design/task-engine-requirements.md)
+(issue [#1891](https://github.com/dmooney/Rundale/issues/1891)).
 
-Proposed requirements and acceptance criteria for this case, awaiting the owner's
-decisions, are in [Task engine requirements](../design/task-engine-requirements.md)
-(issue [#1891](https://github.com/dmooney/Rundale/issues/1891)). They do not change
-the steps below.
+Each NPC is told only what reached them, as sentences in
+`thisMoment.theStranger`. The scripted intent answers stand in for the model,
+so the case proves the engine's side; whether the model answers `task`
+correctly is measured live (the intent eval cases).
 
-| Step | Exercise                                                     | Required outcome                                               |
-| ---- | ------------------------------------------------------------ | -------------------------------------------------------------- |
-| 1    | Before: at the cottage, `/debug tasks`                       | No tasks                                                       |
-| 2    | Ask Róisín if you can help; she asks you to tell Peig; agree | The ledger holds the task, assigned                            |
-| 3    | Close and reopen the save                                    | Still assigned                                                 |
-| 4    | Walk to the Letter Office with the task unfinished           | The ledger shows it in progress                                |
-| 5    | Give Róisín's message to Peig                                | The ledger shows it completed; a relaunch keeps it             |
-| 6    | After: ask Peig about the message; return to Róisín          | Both speak of it as delivered (their inputs carry the message) |
-| 7    | Repeat on a new game                                         | Same stages                                                    |
+| Step | Exercise                                                                                           | Required outcome                                                                                                                                    |
+| ---- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Before: at the cottage, `/debug tasks`; say hello to Róisín                                        | No tasks; nobody knows anything; Róisín's input still shows a stranger                                                                              |
+| 2    | "Is there anything I can do for you?" (intent: `request`)                                          | The task is `offered`; Róisín's input says she is asking the stranger to tell Peig; Mícheál's input shows nothing of it; a relaunch keeps it        |
+| 3    | "I will tell her." (intent: `accept`)                                                              | `assigned`, outcome at 08:00 next day; the intent input offered the pending offer; Róisín's input says the stranger agreed; a relaunch keeps it     |
+| 4    | At the Letter Office, greet Peig, then give her Róisín's message (intent: `deliver`)               | Peig's input has no sign of it before; after, it says the stranger told her Róisín's request; `/debug tasks` shows `delivered`; a relaunch keeps it |
+| 5    | Back at the cottage: "I told Peig, it's done." (intent: `report_done`)                             | Róisín's input says the stranger says it is done and she has no way yet to know; the task is not completed; a relaunch keeps the claim              |
+| 6    | `/wait` to the next morning, then `/debug tasks`                                                   | The letter has come: `completed`, verified; Róisín's input says Peig held the letter and the stranger kept their word                               |
+| 7    | Ask Peig about the post                                                                            | Her input has the message and that a letter came and she is holding it for Róisín                                                                   |
+| 8    | Repeat on a new game                                                                               | Same stages                                                                                                                                         |
+| 9    | Lie: take it on, claim it done without delivering, wait to the morning                             | Before the morning she cannot tell; after, `failed` and her input says the letter was not held and the word was false; Peig was never told          |
+| 10   | Never deliver, wait to the morning                                                                 | `abandoned` (expired); Róisín's input says the stranger never brought the message                                                                   |
+| 11   | Take it on, then tell Róisín you will not do it (intent: `abandon`)                                | `abandoned` (quit) at once; the letter later changes nothing                                                                                        |
+| 12   | Decline the offer, then ask again                                                                  | Declined leaves the offer standing and refused, not abandoned; asking again offers it once more; one record throughout                              |
+| 13   | An answer that is invalid in the state, unsure (below 0.80), unknown, or aimed at the wrong person | Nothing changes                                                                                                                                     |
+| 14   | Stop a turn that carried `request`                                                                 | Nothing is offered                                                                                                                                  |
 
 ## Not covered here
 
