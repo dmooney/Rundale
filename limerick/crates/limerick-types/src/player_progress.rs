@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::task_lifecycle::{TaskLifecycle, TaskScript};
 use crate::{LocationId, NpcId};
 
 /// Maximum number of task records retained in the player's durable ledger.
@@ -40,6 +41,30 @@ pub enum TaskStatus {
     InProgress,
     /// The engine explicitly confirmed the task's completion.
     Completed,
+    /// The giver has asked the player for the authored task and the player has
+    /// not taken it on (`TaskLifecycle::declined` says whether they refused).
+    Offered,
+    /// The player carried the task's message to its recipient. Whether that
+    /// held is verified at the authored outcome.
+    Delivered,
+    /// The task ended without being done: it expired, or the player quit
+    /// (`TaskLifecycle::ended` says which).
+    Abandoned,
+    /// The player claimed the task was done and the authored outcome showed it
+    /// was not.
+    Failed,
+}
+
+impl TaskStatus {
+    /// Whether the task can still change: not completed, abandoned or failed.
+    pub fn is_active(self) -> bool {
+        !self.is_terminal()
+    }
+
+    /// Whether the task has ended for good.
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Abandoned | Self::Failed)
+    }
 }
 
 /// A single authoritative entry in the player's task ledger.
@@ -67,6 +92,20 @@ pub struct PlayerTask {
     /// Most recent bounded action accepted as relevant to this task.
     #[serde(default)]
     pub last_matching_action: Option<String>,
+    /// What the authored task lifecycle adds (offer, delivery, deadline,
+    /// per-NPC knowledge). Empty for a task the old assignment path made.
+    #[serde(default, skip_serializing_if = "TaskLifecycle::is_untouched")]
+    pub lifecycle: TaskLifecycle,
+}
+
+impl PlayerTask {
+    /// Whether a full ledger may drop this record to make room: an ended task
+    /// the old assignment path made. An ended authored task is never evicted,
+    /// or its giver could offer it again (the ledger is the only memory that
+    /// it was done).
+    pub fn is_evictable(&self) -> bool {
+        self.status.is_terminal() && self.lifecycle.script_id.is_none()
+    }
 }
 
 /// Errors returned when a task cannot safely be assigned.
@@ -93,8 +132,11 @@ pub enum PlayerProgressError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PlayerProgress {
-    tasks: Vec<PlayerTask>,
-    next_task_id: u64,
+    pub(crate) tasks: Vec<PlayerTask>,
+    pub(crate) next_task_id: u64,
+    /// The mod's one authored task, which the lifecycle methods run. Seeded
+    /// on a new game; a save keeps its own copy.
+    pub(crate) script: Option<TaskScript>,
 }
 
 impl Default for PlayerProgress {
@@ -102,6 +144,7 @@ impl Default for PlayerProgress {
         Self {
             tasks: Vec::new(),
             next_task_id: 1,
+            script: None,
         }
     }
 }
@@ -125,7 +168,7 @@ impl PlayerProgress {
             .ok_or(PlayerProgressError::BlankDescription)?;
 
         if let Some(existing) = self.tasks.iter().find(|task| {
-            task.status != TaskStatus::Completed
+            task.status.is_active()
                 && task.assigned_by == assigned_by
                 && task.location == location
                 && task_identity_key(&task.description) == task_identity_key(&description)
@@ -150,11 +193,7 @@ impl PlayerProgress {
             .ok_or(PlayerProgressError::IdExhausted)?;
 
         while self.tasks.len() >= MAX_PLAYER_TASKS {
-            let Some(completed_index) = self
-                .tasks
-                .iter()
-                .position(|task| task.status == TaskStatus::Completed)
-            else {
+            let Some(completed_index) = self.tasks.iter().position(PlayerTask::is_evictable) else {
                 return Err(PlayerProgressError::ActiveTaskCapacity {
                     capacity: MAX_PLAYER_TASKS,
                 });
@@ -175,6 +214,7 @@ impl PlayerProgress {
             started_at: None,
             completed_at: None,
             last_matching_action: None,
+            lifecycle: TaskLifecycle::default(),
         });
         Ok(id)
     }
@@ -186,9 +226,7 @@ impl PlayerProgress {
 
     /// Returns assigned and in-progress tasks in assignment order.
     pub fn active_tasks(&self) -> impl Iterator<Item = &PlayerTask> {
-        self.tasks
-            .iter()
-            .filter(|task| task.status != TaskStatus::Completed)
+        self.tasks.iter().filter(|task| task.status.is_active())
     }
 
     /// Looks up a retained task by id.
@@ -233,7 +271,12 @@ impl PlayerProgress {
         {
             self.next_task_id = self.next_task_id.max(following_id);
             let existing = &mut self.tasks[index];
-            if task_status_rank(task.status) <= task_status_rank(existing.status) {
+            // A later stage replaces an earlier one; within a stage the
+            // lifecycle's revision orders the changes (a refused offer, or one
+            // terminal state against another), so a stale payload never wins.
+            let newer = (task_status_rank(task.status), task.lifecycle.rev)
+                > (task_status_rank(existing.status), existing.lifecycle.rev);
+            if !newer {
                 return Ok(false);
             }
             *existing = task;
@@ -241,11 +284,7 @@ impl PlayerProgress {
         }
 
         while self.tasks.len() >= MAX_PLAYER_TASKS {
-            let Some(completed_index) = self
-                .tasks
-                .iter()
-                .position(|existing| existing.status == TaskStatus::Completed)
-            else {
+            let Some(completed_index) = self.tasks.iter().position(PlayerTask::is_evictable) else {
                 return Err(PlayerProgressError::ActiveTaskCapacity {
                     capacity: MAX_PLAYER_TASKS,
                 });
@@ -279,7 +318,10 @@ impl PlayerProgress {
             .iter()
             .enumerate()
             .filter_map(|(index, task)| {
-                (task.status == TaskStatus::Assigned && task.location == location).then_some(index)
+                (task.status == TaskStatus::Assigned
+                    && task.location == location
+                    && task.lifecycle.script_id.is_none())
+                .then_some(index)
             })
             .collect();
 
@@ -334,9 +376,11 @@ impl PlayerProgress {
 
 fn task_status_rank(status: TaskStatus) -> u8 {
     match status {
-        TaskStatus::Assigned => 0,
-        TaskStatus::InProgress => 1,
-        TaskStatus::Completed => 2,
+        TaskStatus::Offered => 0,
+        TaskStatus::Assigned => 1,
+        TaskStatus::InProgress => 2,
+        TaskStatus::Delivered => 3,
+        TaskStatus::Completed | TaskStatus::Abandoned | TaskStatus::Failed => 4,
     }
 }
 
@@ -1160,6 +1204,7 @@ mod tests {
             started_at: None,
             completed_at: None,
             last_matching_action: None,
+            lifecycle: Default::default(),
         };
 
         assert_eq!(progress.apply_replayed_task(assigned.clone()), Ok(true));
@@ -1224,6 +1269,7 @@ mod tests {
             started_at: Some(at(11)),
             completed_at: None,
             last_matching_action: Some("x".repeat(MAX_TASK_ACTION_CHARS + 20)),
+            lifecycle: Default::default(),
         };
         assert_eq!(progress.apply_replayed_task(bounded), Ok(true));
         let hydrated = progress.task(PlayerTaskId(500)).unwrap();
@@ -1262,6 +1308,7 @@ mod tests {
             started_at: None,
             completed_at: None,
             last_matching_action: None,
+            lifecycle: Default::default(),
         };
         assert_eq!(
             full_progress.apply_replayed_task(extra.clone()),
@@ -1286,6 +1333,7 @@ mod tests {
                 started_at: None,
                 completed_at: None,
                 last_matching_action: None,
+                lifecycle: Default::default(),
             }),
             Err(PlayerProgressError::InvalidTaskId)
         );

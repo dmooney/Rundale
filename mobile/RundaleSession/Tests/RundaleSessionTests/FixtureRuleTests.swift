@@ -252,6 +252,12 @@ final class FixtureRuleTests: XCTestCase {
         presenter.advanceFixture()
         await waitUntil { presenter.clarification != nil }
         let clarification = presenter.clarification!
+        // The question can arrive while the presenter still holds the busy
+        // state of the control that produced it: a dispatch stays pending
+        // until its receipt arrives, and on a slow runner the receipt comes
+        // after the question. Once it has, a question waiting on the player is
+        // not work, so wait for the control to settle and then assert.
+        await waitUntil { !presenter.showsStop }
         XCTAssertFalse(presenter.showsStop, "a question waiting on the player is not work")
         XCTAssertNotNil(label(presenter, containing: "I’m not sure which Connolly you mean."))
         let option = clarification.options.first!

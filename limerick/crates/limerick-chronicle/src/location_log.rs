@@ -307,6 +307,15 @@ impl LocationLogManager {
                 let body = format!("*{}*\n\nAction: {}\n", task.description, action);
                 append_journal_entry(&path, ts, Some("Player began assigned work"), &body)?;
             }
+            GameEvent::PlayerTaskTransitioned {
+                task, transition, ..
+            } => {
+                let Some(path) = path_for(task.location) else {
+                    return Ok(());
+                };
+                let body = format!("*{}*\n\n{}\n", task.description, transition.name());
+                append_journal_entry(&path, ts, Some("The player's errand"), &body)?;
+            }
             GameEvent::WeatherChanged { new_weather, .. } => {
                 // Weather is world-wide — every location experiences the
                 // same shift. Log to every location's journal so the

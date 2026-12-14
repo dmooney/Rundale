@@ -11,6 +11,7 @@ pub mod events;
 pub mod gossip;
 pub mod ids;
 pub mod player_progress;
+pub mod task_lifecycle;
 pub mod theme;
 pub mod time;
 
@@ -30,6 +31,10 @@ pub use ids::{
 pub use player_progress::{
     MAX_PLAYER_TASKS, MAX_TASK_ACTION_CHARS, MAX_TASK_DESCRIPTION_CHARS, PlayerProgress,
     PlayerProgressError, PlayerTask, PlayerTaskId, TaskStatus,
+};
+pub use task_lifecycle::{
+    TaskEnd, TaskError, TaskFact, TaskKnowledge, TaskLifecycle, TaskScript, TaskSource,
+    TaskTransition,
 };
 pub use theme::ThemePalette;
 pub use time::{

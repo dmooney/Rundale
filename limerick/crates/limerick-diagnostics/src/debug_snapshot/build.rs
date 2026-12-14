@@ -264,6 +264,15 @@ pub(crate) fn build_event_bus_debug(
                     loc_of(task.location),
                     task.description
                 ),
+                GameEvent::PlayerTaskTransitioned {
+                    task, transition, ..
+                } => format!(
+                    "Task #{} {} → {:?}: {}",
+                    task.id.0,
+                    transition.name(),
+                    task.status,
+                    task.description
+                ),
                 GameEvent::PlayerTaskProgressed { task, action, .. } => format!(
                     "Task #{} → {:?} @ {}: {} ({})",
                     task.id.0,

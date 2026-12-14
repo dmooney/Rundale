@@ -104,18 +104,11 @@ suites with the engine lifecycle tests. Phase 3 adds the Phase 3 UI suite.
 Phase 6 (Living world) adds one gate per living-world proof, from the
 [Phase 6 test plan](../../docs/test-plans/phase-6-test-cases.md): memory, the
 gossip fact's start and its spread, the task, weather behaviour and scheduled
-movement. Each is a `cargo test -p limerick-mobile-ffi --features
-living-world-pending` run of the cases in
+movement. Each is a `cargo test -p limerick-mobile-ffi` run of the cases in
 `limerick/crates/limerick-mobile-ffi/src/tests/living_world.rs`, which drive the
 shipped world through the C boundary with inference scripted at the Endpoint
-(`LIVING_WORLD_PROOFS` in `verify.py` lists them). A proof whose issue is open
-(#2308 task) fails until it lands. An
-explicit `--phase 6` blocks on it; `--phase all` and `--smoke` report it as a
-failed, non-blocking suite (details name the proof issue), so the recorded pass
-and the nightly gate stay usable. A proof's PR makes its cases pass and sets its
-`issue` to `None`, which makes the gate block everywhere. A pending proof whose
-cases pass is itself a blocking failure (`landed_but_marked_pending`) until its
-`issue` is set to `None`, so a landed proof cannot stay quietly non-blocking.
+(`LIVING_WORLD_PROOFS` in `verify.py` lists them). All five have landed, so each
+blocks every run that includes Phase 6.
 
 The other Rust crates' tests are not part of this gate: they build for the host,
 not iOS, so CI runs them on Linux (`full-ci.yml`). There, `rust-mobile-build`

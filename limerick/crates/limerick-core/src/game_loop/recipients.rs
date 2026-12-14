@@ -213,6 +213,7 @@ pub fn resolve_recipients(
     let decision = request.decision.clone().unwrap_or(RecipientDecision {
         recipient: DecidedRecipient::NoOne,
         mentioned: Vec::new(),
+        task: crate::intent_decision::TaskChoice::None,
     });
     let mentioned: Vec<NpcId> = present
         .iter()
@@ -470,6 +471,7 @@ mod tests {
             decision: Some(RecipientDecision {
                 recipient,
                 mentioned: mentioned.iter().map(|name| name.to_string()).collect(),
+                ..RecipientDecision::default()
             }),
         }
     }

@@ -692,6 +692,30 @@ pub async fn handle_npc_conversation_settled(
         return GameInputOutcome::default();
     }
 
+    // The player's task move, from the intent Endpoint's `task` answer. It
+    // applies only to a line spoken to exactly one person, and only when the
+    // ledger allows it; it commits with this turn and reaches that person's
+    // dialogue input (`thisMoment.theStranger`) before they answer.
+    let mut assigned_tasks = Vec::new();
+    let task_choice = request
+        .decision
+        .as_ref()
+        .map(|decision| decision.task)
+        .unwrap_or_default();
+    let spoken_to: Vec<NpcId> = speakers
+        .iter()
+        .filter(|(_, addressing)| *addressing == Addressing::SpokenTo)
+        .map(|(id, _)| *id)
+        .collect();
+    if let (false, [addressed]) = (task_choice.is_none(), spoken_to.as_slice()) {
+        let mut world = ctx.world.lock().await;
+        assigned_tasks.extend(crate::game_loop::task_turn::apply_task_choice(
+            &mut world,
+            *addressed,
+            task_choice,
+        ));
+    }
+
     let mut transcript = {
         let mut conversation = ctx.conversation.lock().await;
         conversation.sync_location(player_location);
@@ -712,7 +736,6 @@ pub async fn handle_npc_conversation_settled(
     }
 
     let mut combined_hints: Vec<crate::npc::LanguageHint> = Vec::new();
-    let mut assigned_tasks = Vec::new();
     let mut spoken_this_chain: Vec<NpcId> = Vec::new();
     let mut last_speaker: Option<NpcId> = None;
     let mut dialogue_failure = None;

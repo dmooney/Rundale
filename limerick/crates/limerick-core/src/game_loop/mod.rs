@@ -122,6 +122,7 @@ pub mod recipients;
 pub mod save;
 pub mod staged_turn;
 pub mod system_command;
+pub mod task_turn;
 pub mod world_pump;
 
 pub use context::GameLoopContext;

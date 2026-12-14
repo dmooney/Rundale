@@ -134,6 +134,8 @@ pub struct AdvanceReport {
     /// Number of tier-4 rules-engine events generated this tick (0 if tier-4
     /// did not run or was not due).
     pub tier4_event_count: usize,
+    /// Authored-task changes the outcome made this tick (post-states).
+    pub task_changes: Vec<limerick_types::PlayerTask>,
     /// The [`GameEvent`]s the tier-4 tick applied to NPC state and published on
     /// the world bus this tick (births, deaths, illnesses, …). Returned so a
     /// runtime can mirror them into its own debug panel; the bus already
@@ -279,6 +281,11 @@ pub fn advance_world(
         (0, Vec::new())
     };
 
+    // 7. The authored task's outcome, when its time has come: a function of
+    // the clock and the ledger alone (no RNG), so it happens at the same
+    // game time whether or not the player is there, and again after a resume.
+    let task_changes = super::task_turn::resolve_task_outcomes(world);
+
     AdvanceReport {
         weather_change,
         schedule_events,
@@ -288,6 +295,7 @@ pub fn advance_world(
         gossip_cursor,
         tier4_event_count,
         tier4_game_events,
+        task_changes,
     }
 }
 
