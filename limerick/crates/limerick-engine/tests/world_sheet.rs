@@ -56,16 +56,19 @@ struct SheetGossip {
     never_told: BTreeSet<String>,
 }
 
-/// The TASK block: the one task and the states it passes through.
+/// The TASK block: the one task, who it is between, and its outcome.
 #[derive(Debug, Default)]
 struct SheetTask {
     giver: String,
+    recipient: String,
     site: String,
     task: String,
-    assigned: String,
-    in_progress: String,
-    completed: String,
-    afterwards: String,
+    message: String,
+    outcome: String,
+    kept: String,
+    false_claim: String,
+    never_brought: String,
+    holding: String,
 }
 
 /// The WEATHER block: one NPC's one weather-dependent behaviour.
@@ -219,12 +222,15 @@ fn parse_proof_block(sheet: &mut Sheet, heading: &str, fields: Vec<(String, Stri
             }
             ("GOSSIP", "never told") => sheet.gossip.never_told = parse_names(&value),
             ("TASK", "giver") => sheet.task.giver = value,
+            ("TASK", "recipient") => sheet.task.recipient = value,
             ("TASK", "site") => sheet.task.site = value,
             ("TASK", "task") => sheet.task.task = value,
-            ("TASK", "assigned") => sheet.task.assigned = value,
-            ("TASK", "in progress") => sheet.task.in_progress = value,
-            ("TASK", "completed") => sheet.task.completed = value,
-            ("TASK", "afterwards") => sheet.task.afterwards = value,
+            ("TASK", "message") => sheet.task.message = value,
+            ("TASK", "outcome") => sheet.task.outcome = value,
+            ("TASK", "kept") => sheet.task.kept = value,
+            ("TASK", "false claim") => sheet.task.false_claim = value,
+            ("TASK", "never brought") => sheet.task.never_brought = value,
+            ("TASK", "holding") => sheet.task.holding = value,
             ("WEATHER", "npc") => sheet.weather.npc = value,
             ("WEATHER", "weather") => sheet.weather.weather = value,
             ("WEATHER", other) if other.starts_with("in that weather at ") => {
@@ -580,7 +586,12 @@ fn play_until(weather: Weather, until: Minute) -> GameTestHarness {
 #[test]
 fn living_world_facts_name_real_npcs_and_locations() {
     let h = harness();
-    let npcs: BTreeSet<u32> = h.app.npc_manager.all_npcs().map(|npc| npc.id.0).collect();
+    let npcs: std::collections::BTreeMap<u32, String> = h
+        .app
+        .npc_manager
+        .all_npcs()
+        .map(|npc| (npc.id.0, npc.name.clone()))
+        .collect();
     let locations: BTreeSet<u32> = h
         .app
         .world
@@ -686,36 +697,43 @@ fn the_task_matches_the_sheet_and_fits_the_task_ledger() {
         sheet.task.site
     );
     assert_eq!(task.description, sheet.task.task);
-    assert_eq!(task.assigned, sheet.task.assigned);
-    assert_eq!(task.in_progress, sheet.task.in_progress);
-    assert_eq!(task.completed, sheet.task.completed);
-    assert_eq!(task.afterwards, sheet.task.afterwards);
-
-    // Someone other than the giver is at the site to receive the message.
-    // The receiver is the one sheet NPC, other than the giver, that the task
-    // names; it is derived so the test needs no edit if the task changes hands.
-    let description = task.description.to_uppercase();
-    let receivers: Vec<&String> = sheet
-        .npcs
-        .keys()
-        .filter(|name| {
-            description.contains(name.as_str()) && **name != sheet.task.giver.to_uppercase()
-        })
-        .collect();
+    assert_eq!(task.recipient_message, sheet.task.message);
+    assert_eq!(task.outcome.giver_kept, sheet.task.kept);
+    assert_eq!(task.outcome.giver_false_claim, sheet.task.false_claim);
+    assert_eq!(task.outcome.giver_never_brought, sheet.task.never_brought);
+    assert_eq!(task.outcome.recipient_holding, sheet.task.holding);
     assert_eq!(
-        receivers.len(),
-        1,
-        "the task names exactly one receiver besides its giver: {receivers:?}"
+        sheet.task.outcome,
+        format!(
+            "{}, {} day after the task is taken on",
+            task.outcome.at, task.outcome.after_days
+        )
     );
-    let receiver = receivers[0];
+
+    // The recipient is authored, is not the giver, and is the one NPC the
+    // task text names (the mod load checks the name; this checks the sheet).
+    assert_eq!(npc_first_name(&h, task.recipient), sheet.task.recipient);
+    assert_ne!(sheet.task.recipient, sheet.task.giver);
+    assert!(
+        task.description.contains(&sheet.task.recipient),
+        "the task text names its recipient"
+    );
+    let receiver = sheet.task.recipient.to_uppercase();
     let site = &sheet.locations[&sheet.task.site.to_uppercase()];
     assert!(
         site.present
             .values()
-            .any(|present| present.iter().any(|name| name.to_uppercase() == *receiver)),
+            .any(|present| present.iter().any(|name| name.to_uppercase() == receiver)),
         "{receiver} is at the {} on the sheet",
         sheet.task.site
     );
+
+    // A new game holds the authored task, unoffered; nothing is in the ledger.
+    let script = h.app.world.player_progress.script().expect("seeded");
+    assert_eq!(script.id, task.id);
+    assert_eq!(script.giver, NpcId(task.assigned_by));
+    assert_eq!(script.recipient, NpcId(task.recipient));
+    assert!(h.app.world.player_progress.script_task().is_none());
 
     // The task ledger records the authored task exactly, as assigned.
     let mut ledger = PlayerProgress::default();

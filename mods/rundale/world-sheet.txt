@@ -25,10 +25,15 @@
 #   path:              the one intended NPC-to-NPC path, source first
 #   never told:        the NPCs the fact must never reach
 # TASK (living-world.json)
-#   giver, site:       who assigns it, and where it is advanced and completed
-#   task:              the work, as the task ledger records it
-#   assigned, in progress, completed, afterwards:
-#                      the states it passes through and how later talk shows it
+#   giver, recipient:  who asks, and who the message goes to
+#   site:              where the recipient is found and the outcome happens
+#   task:              the work, as the task ledger records it (it names the
+#                      recipient)
+#   message:           what the recipient is told, after the giver's name
+#   outcome:           when the outcome falls, after the task is taken on
+#   kept, false claim, never brought:
+#                      what the giver learns at the outcome
+#   holding:           what the recipient knows after, if told
 # WEATHER (engine rule: a non-farm NPC does not go outdoors in rain)
 #   npc, weather:      who, and the weather that triggers it
 #   in that weather at HH:MM, otherwise at HH:MM:
@@ -78,12 +83,15 @@ GOSSIP
 
 TASK
  giver: Róisín
+ recipient: Peig
  site: Letter Office
  task: Tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until Róisín calls for it.
- assigned: Róisín asks the player to carry the message and the player agrees.
- in progress: The player is at the Letter Office with the task still assigned.
- completed: The player gives Róisín's message to Peig at the Letter Office.
- afterwards: Peig and Róisín speak of the message as delivered.
+ message: asks you to hold any letter for the Connollys until she calls for it.
+ outcome: 08:00, 1 day after the task is taken on
+ kept: Peig held the letter as you asked; the stranger kept their word.
+ false claim: The letter wasn't held; the stranger's word was false.
+ never brought: The stranger never brought your message to Peig.
+ holding: A letter came for the Connollys; you're holding it for Róisín.
 
 WEATHER
  npc: Peig

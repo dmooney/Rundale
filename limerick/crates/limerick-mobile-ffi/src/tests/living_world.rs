@@ -8,10 +8,8 @@
 //! does, so no model runs and every reply is fixed. The authored facts are
 //! in `mods/rundale/living-world.json` and `world-sheet.txt`.
 //!
-//! A case whose proof issue has not landed is in a `pending` module behind
-//! the `living-world-pending` feature, so it fails only when
-//! `just mobile-verify` builds it (`--phase 6`, `--phase all` or `--smoke`),
-//! never in the default `cargo test`.
+//! All five proofs have landed. A proof whose issue has not would sit in a
+//! `pending` module that fails on purpose; none does now.
 
 use super::*;
 
@@ -398,80 +396,523 @@ mod weather {
     }
 }
 
-#[cfg(feature = "living-world-pending")]
 mod task {
     use super::*;
 
+    const MESSAGE: &str = "The stranger told you Róisín Connolly asks you to hold any letter for the Connollys until she calls for it.";
+    const ASKING: &str = "You are asking the stranger to tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until you call for it.";
+    const AGREED: &str = "The stranger agreed to tell Peig Hannigan";
+    const NO_WAY: &str =
+        "The stranger says it is done, but you have no way yet to know if that is so.";
+    const KEPT: &str = "Peig held the letter as you asked; the stranger kept their word.";
+    const FALSE_CLAIM: &str = "The letter wasn't held; the stranger's word was false.";
+    const NEVER_BROUGHT: &str = "The stranger never brought your message to Peig.";
+    const HOLDING: &str = "A letter came for the Connollys; you're holding it for Róisín.";
+
+    /// `/debug tasks`: the true state and each NPC's view.
+    fn tasks(game: &Game) -> String {
+        command(game, "/debug tasks")
+    }
+
+    /// `HH:MM` and `YYYY-MM-DD` from `/debug clock`.
+    fn now(game: &Game) -> (String, String) {
+        let view = command(game, "/debug clock");
+        let rest = view
+            .split("Game time: ")
+            .nth(1)
+            .unwrap_or_else(|| panic!("no clock in {view}"));
+        (rest[..5].to_string(), rest[6..16].to_string())
+    }
+
+    /// Waits to 08:00 the next game day, the authored outcome of a task taken
+    /// on today. The outcome itself happens in the pump on the next turn.
+    fn wait_for_the_letter(game: &Game) {
+        let (_, day) = now(game);
+        for _ in 0..40 {
+            let (time, today) = now(game);
+            if today > day && time.as_str() >= "08:00" {
+                return;
+            }
+            wait(game, 120);
+        }
+        panic!("the next morning never came");
+    }
+
+    /// Sends `text` to `who` with the intent answering `task` at confidence
+    /// `p` (and speech to `who`), returning the intent input and the pending
+    /// dialogue call. The caller resolves it.
+    fn say_task(game: &Game, who: &str, text: &str, task: &str, p: f64) -> (Value, Value) {
+        game.submit(text);
+        let mut intent_input = Value::Null;
+        for _ in 0..4 {
+            let pending = game.pending();
+            assert!(!pending.is_null(), "{text}: no pending call");
+            match pending["endpoint"]["role"].as_str() {
+                Some("dialogue") => return (intent_input, pending),
+                Some("intent") => {
+                    intent_input = pending["input"].clone();
+                    let option = option_named(&pending["input"], "present", who);
+                    let mut decision = talk_decision(&option, 0.95);
+                    decision["task"] =
+                        json!({"choice": task, "confidence": p, "probabilities": {task: p}});
+                    game.resolve(&pending, decision);
+                }
+                other => panic!("unexpected Endpoint role {other:?}"),
+            }
+        }
+        panic!("{text}: no dialogue call for {who}");
+    }
+
+    /// Says `text` to `who` with the intent's task answer, replies, and
+    /// returns what `who` was told: the dialogue input.
+    fn hear_task(game: &Game, who: &str, text: &str, task: &str, reply: &str) -> Value {
+        let (_, pending) = say_task(game, who, text, task, 0.95);
+        assert_eq!(pending["input"]["aboutYou"]["name"], who);
+        let input = pending["input"].clone();
+        let done = game.resolve(&pending, json!({ "dialogue": reply }));
+        assert_eq!(done["terminalOutcome"], "succeeded", "{done}");
+        input
+    }
+
+    fn tasks_in(intent: &Value) -> Vec<(String, String)> {
+        intent["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|task| {
+                (
+                    task["person"].as_str().unwrap().to_string(),
+                    task["situation"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
+
+    fn here(game: &Game) -> String {
+        game.snapshot()["readModel"]["scene"]["name"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    /// Goes to `place` by the village, which joins every place.
+    fn walk_to(game: &Game, place: &str) {
+        if here(game) == place {
+            return;
+        }
+        if here(game) != "Kilteevan Village" {
+            go(game, "Kilteevan Village");
+        }
+        if place != "Kilteevan Village" {
+            go(game, place);
+        }
+    }
+
+    /// Walks to the Letter Office and waits until Peig is there.
+    fn reach_peig(game: &Game) {
+        walk_to(game, "Letter Office");
+        for _ in 0..20 {
+            if people_here(game) == [PEIG_LOOKS] {
+                return;
+            }
+            wait(game, 30);
+        }
+        panic!("Peig never came to the Letter Office");
+    }
+
+    /// Back to the cottage, from wherever the player is.
+    fn return_to_roisin(game: &Game) {
+        walk_to(game, "Connolly Cottage");
+    }
+
+    /// At the cottage: asks Róisín, who offers the errand, and agrees.
+    fn take_on_the_errand(game: &Game) {
+        let asked = hear_task(
+            game,
+            ROISIN,
+            "Is there anything I can do for you?",
+            "request",
+            "Would you tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until I call for it?",
+        );
+        assert!(stranger(&asked).contains(ASKING), "{asked}");
+        let agreed = hear_task(
+            game,
+            ROISIN,
+            "I will tell her.",
+            "accept",
+            "God bless you for it.",
+        );
+        assert!(stranger(&agreed).contains(AGREED), "{agreed}");
+        assert!(tasks(game).contains("[assigned]"));
+    }
+
     /// P6-06 (#2308): Róisín asks the player to have Peig hold the
-    /// Connollys' letters. The task is assigned, in progress at the Letter
-    /// Office, then completed by telling Peig, each as saved state shown by
-    /// `/debug tasks`; the save keeps each stage and, afterwards, Peig
-    /// speaks of the message as delivered. A repeat gives the same stages.
+    /// Connollys' letters. Each step is the intent Endpoint's `task` answer
+    /// acted on by the engine: the ledger moves offered, assigned, delivered,
+    /// and the authored outcome (a letter at 08:00 the next day) completes it
+    /// as verified. Each NPC is told only what reached them: Peig nothing
+    /// until she is told, and Róisín only "says it is done" until the letter
+    /// comes. A relaunch at each stage keeps the state.
     #[test]
-    fn the_task_is_assigned_advanced_and_completed_through_the_world() {
+    fn the_task_is_offered_taken_on_delivered_and_verified_through_the_world() {
         for run in 1..=2 {
             let (mut game, _) = Game::new();
             game.go_to_the_cottage();
+
+            // Before: no task, and nobody has been told anything.
+            let before = tasks(&game);
+            assert!(before.contains("(no tasks)"), "run {run}: {before}");
+            assert!(before.contains("Peig Hannigan: (nothing)"), "{before}");
+            let calm = hear(&game, ROISIN, "Good morning to you.", "And to you.");
             assert!(
-                command(&game, "/debug tasks").contains("(no tasks)"),
-                "run {run}"
+                stranger(&calm).starts_with("A stranger you have never seen"),
+                "run {run}: {}",
+                stranger(&calm)
             );
 
-            hear(
+            // The request is the intent's answer: she offers the errand. The
+            // offer is state before she speaks, so her input carries it; the
+            // other person in the room sees nothing of it.
+            let (intent, pending) = say_task(
                 &game,
                 ROISIN,
                 "Is there anything I can do for you?",
-                "Would you tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until I call for it?",
+                "request",
+                0.95,
             );
-            hear(&game, ROISIN, "I will tell her.", "God bless you for it.");
-            let assigned = command(&game, "/debug tasks");
+            assert!(tasks_in(&intent).is_empty(), "no task to judge yet");
+            assert!(stranger(&pending["input"]).contains(ASKING), "{pending}");
+            let done = game.resolve(
+                &pending,
+                json!({"dialogue": "Would you tell Peig Hannigan at the Letter Office to hold any letter that comes for the Connollys until I call for it?"}),
+            );
+            assert_eq!(done["terminalOutcome"], "succeeded", "{done}");
+            let offered = tasks(&game);
             assert!(
-                assigned.contains("hold any letter") && assigned.contains("assigned"),
-                "run {run}: {assigned}"
+                offered.contains("[offered]") && offered.contains("hold any letter"),
+                "run {run}: {offered}"
             );
-
+            let micheal = hear(&game, MICHEAL, "Good morning to you.", "And to you.");
+            assert!(
+                !stranger(&micheal).contains("Peig Hannigan at the Letter Office"),
+                "run {run}: Mícheál knows nothing of it: {micheal}"
+            );
             game.relaunch();
-            assert!(
-                command(&game, "/debug tasks").contains("assigned"),
+            assert_eq!(tasks(&game), offered, "run {run}: the offer is saved");
+
+            // Accepting: the intent now has the offer to judge, and her next
+            // input says the stranger agreed.
+            let (intent, pending) = say_task(&game, ROISIN, "I will tell her.", "accept", 0.95);
+            assert_eq!(
+                tasks_in(&intent),
+                [(ROISIN.to_string(), "offer_pending".to_string())],
                 "run {run}"
             );
-
-            wait(&game, 150);
-            go(&game, "Kilteevan Village");
-            go(&game, "Letter Office");
+            assert!(stranger(&pending["input"]).contains(AGREED), "{pending}");
+            game.resolve(&pending, json!({"dialogue": "God bless you for it."}));
+            let assigned = tasks(&game);
+            assert!(assigned.contains("[assigned]"), "run {run}: {assigned}");
             assert!(
-                command(&game, "/debug tasks").contains("in progress"),
+                assigned.contains("outcome at Tue 21 Mar 08:00"),
+                "run {run}: the deadline is the authored outcome: {assigned}"
+            );
+            game.relaunch();
+            assert_eq!(tasks(&game), assigned, "run {run}: the task is saved");
+
+            // At the Letter Office Peig has not been told, and the intent is
+            // offered the errand's message for her.
+            reach_peig(&game);
+            let (intent, pending) = say_task(&game, PEIG, "Good morning to you.", "none", 0.95);
+            assert_eq!(
+                tasks_in(&intent),
+                [(PEIG.to_string(), "message_for_them".to_string())],
                 "run {run}"
             );
+            assert!(
+                !stranger(&pending["input"]).contains("Róisín Connolly asks you"),
+                "run {run}: Peig is not told: {}",
+                stranger(&pending["input"])
+            );
+            game.resolve(&pending, json!({"dialogue": "Good morning."}));
 
-            hear(
+            // Delivering: the engine moves the task, and Peig's input says the
+            // stranger told her, as it reaches her.
+            let (_, pending) = say_task(
                 &game,
                 PEIG,
                 "Róisín asks you to hold any letter that comes for the Connollys until she calls for it.",
-                "I will hold them.",
+                "deliver",
+                0.95,
             );
-            assert!(
-                command(&game, "/debug tasks").contains("completed"),
+            assert!(stranger(&pending["input"]).contains(MESSAGE), "{pending}");
+            game.resolve(&pending, json!({"dialogue": "I will hold them."}));
+            let delivered = tasks(&game);
+            assert!(delivered.contains("[delivered]"), "run {run}: {delivered}");
+            game.relaunch();
+            assert_eq!(tasks(&game), delivered, "run {run}: delivery is saved");
+
+            // Telling Róisín it is done is only a claim: she cannot yet tell,
+            // and the task is not completed by it.
+            return_to_roisin(&game);
+            let (intent, pending) = say_task(
+                &game,
+                ROISIN,
+                "I told Peig, it's done.",
+                "report_done",
+                0.95,
+            );
+            assert_eq!(
+                tasks_in(&intent),
+                [(ROISIN.to_string(), "delivered_for_them".to_string())],
                 "run {run}"
+            );
+            let told = stranger(&pending["input"]);
+            assert!(told.contains(NO_WAY), "run {run}: {told}");
+            assert!(!told.contains(KEPT), "run {run}: {told}");
+            game.resolve(&pending, json!({"dialogue": "Thank you."}));
+            let claimed = tasks(&game);
+            assert!(
+                claimed.contains("[delivered]") && claimed.contains("player claimed done"),
+                "run {run}: {claimed}"
             );
             game.relaunch();
-            assert!(
-                command(&game, "/debug tasks").contains("completed"),
-                "run {run}"
-            );
+            assert_eq!(tasks(&game), claimed, "run {run}: the claim is saved");
 
-            let peig = hear(&game, PEIG, "Did you get Róisín's message?", "I did.");
+            // The letter comes at 08:00 the next day. The pump makes it
+            // happen on the next turn, the truth is checked, and she learns it.
+            wait_for_the_letter(&game);
+            let settled = tasks(&game);
+            assert!(settled.contains("[completed]"), "run {run}: {settled}");
+            assert!(settled.contains("ended Verified"), "{settled}");
             assert!(
-                peig.to_string().contains("hold any letter"),
-                "run {run}: Peig speaks of it as delivered: {peig}"
+                settled.contains(KEPT) && settled.contains(HOLDING),
+                "{settled}"
             );
-            go(&game, "Kilteevan Village");
-            go(&game, "Connolly Cottage");
-            let roisin = hear(&game, ROISIN, "I told Peig.", "Thank you.");
-            assert!(
-                roisin.to_string().contains("hold any letter"),
-                "run {run}: Róisín speaks of it as delivered: {roisin}"
-            );
+            let roisin = hear(&game, ROISIN, "Any word from the office?", "None yet.");
+            assert!(stranger(&roisin).contains(KEPT), "run {run}: {roisin}");
+            assert!(!stranger(&roisin).contains(NO_WAY), "run {run}: {roisin}");
+            game.relaunch();
+            assert!(tasks(&game).contains("[completed]"), "run {run}");
+
+            // Peig, who was told, knows the letter has come; Mícheál, never.
+            reach_peig(&game);
+            let peig = hear(&game, PEIG, "Any post today?", "A letter, aye.");
+            assert!(stranger(&peig).contains(MESSAGE), "run {run}: {peig}");
+            assert!(stranger(&peig).contains(HOLDING), "run {run}: {peig}");
         }
+    }
+
+    /// A lie: claiming it done without delivering. She cannot tell, at the
+    /// time or by the state, until the letter comes; then the truth is
+    /// checked, she learns the word was false, and Peig never knew.
+    #[test]
+    fn a_false_claim_cannot_be_checked_until_the_letter_comes_and_then_fails() {
+        let (game, _) = Game::new();
+        game.go_to_the_cottage();
+        take_on_the_errand(&game);
+
+        let claim = hear_task(
+            &game,
+            ROISIN,
+            "I told Peig, it's done.",
+            "report_done",
+            "Thank you.",
+        );
+        assert!(stranger(&claim).contains(NO_WAY), "{claim}");
+        assert!(tasks(&game).contains("[assigned]"), "a claim moves nothing");
+        let again = hear(&game, ROISIN, "Did you doubt me?", "I cannot say.");
+        assert!(stranger(&again).contains(NO_WAY), "{again}");
+
+        wait_for_the_letter(&game);
+        let settled = tasks(&game);
+        assert!(settled.contains("[failed]"), "{settled}");
+        assert!(settled.contains("ended FalseClaim"), "{settled}");
+        let roisin = hear(&game, ROISIN, "Any word?", "I have heard.");
+        assert!(stranger(&roisin).contains(FALSE_CLAIM), "{roisin}");
+        assert!(!stranger(&roisin).contains(NO_WAY), "{roisin}");
+        assert!(
+            settled.contains("Peig Hannigan: (nothing)"),
+            "Peig was never told, so knows of no letter held: {settled}"
+        );
+    }
+
+    /// A task never delivered ends at the letter: the giver learns the
+    /// stranger never brought the message.
+    #[test]
+    fn a_task_never_delivered_expires_when_the_letter_comes() {
+        let (game, _) = Game::new();
+        game.go_to_the_cottage();
+        take_on_the_errand(&game);
+        wait_for_the_letter(&game);
+        let settled = tasks(&game);
+        assert!(settled.contains("[abandoned]"), "{settled}");
+        assert!(settled.contains("ended Expired"), "{settled}");
+        let roisin = hear(&game, ROISIN, "Good morning.", "And to you.");
+        assert!(stranger(&roisin).contains(NEVER_BROUGHT), "{roisin}");
+    }
+
+    /// The player quits by telling the giver. The task is abandoned at once
+    /// and the letter later changes nothing.
+    #[test]
+    fn telling_the_giver_they_will_not_do_it_abandons_the_task() {
+        let (mut game, _) = Game::new();
+        game.go_to_the_cottage();
+        take_on_the_errand(&game);
+        let quit = hear_task(
+            &game,
+            ROISIN,
+            "I can't do that for you after all.",
+            "abandon",
+            "Then I will ask another.",
+        );
+        assert!(
+            stranger(&quit).contains("The stranger told you they will not tell Peig"),
+            "{quit}"
+        );
+        let abandoned = tasks(&game);
+        assert!(
+            abandoned.contains("[abandoned]") && abandoned.contains("ended Quit"),
+            "{abandoned}"
+        );
+        wait_for_the_letter(&game);
+        let later = tasks(&game);
+        assert!(later.contains("ended Quit"), "{later}");
+        assert!(!later.contains(NEVER_BROUGHT), "{later}");
+        game.relaunch();
+        assert!(tasks(&game).contains("ended Quit"));
+    }
+
+    /// Declining leaves the offer standing but refused; she may ask again,
+    /// and the task is not abandoned.
+    #[test]
+    fn a_declined_offer_lapses_and_the_giver_may_offer_again() {
+        let (mut game, _) = Game::new();
+        game.go_to_the_cottage();
+        hear_task(
+            &game,
+            ROISIN,
+            "Is there anything I can do for you?",
+            "request",
+            "Would you tell Peig Hannigan to hold the letters?",
+        );
+        let declined = hear_task(
+            &game,
+            ROISIN,
+            "I'm sorry, I can't today.",
+            "decline",
+            "Another time, then.",
+        );
+        assert!(
+            stranger(&declined).contains("The stranger turned down your request"),
+            "{declined}"
+        );
+        let view = tasks(&game);
+        assert!(view.contains("[offered, declined]"), "{view}");
+        assert!(!view.contains("abandoned"), "{view}");
+        game.relaunch();
+        assert!(tasks(&game).contains("[offered, declined]"));
+
+        let again = hear_task(
+            &game,
+            ROISIN,
+            "Have you anything after all?",
+            "request",
+            "Would you tell Peig Hannigan to hold the letters?",
+        );
+        assert!(stranger(&again).contains(ASKING), "{again}");
+        assert!(!stranger(&again).contains("turned down"), "{again}");
+        take_on_the_errand_after_offer(&game);
+    }
+
+    fn take_on_the_errand_after_offer(game: &Game) {
+        hear_task(game, ROISIN, "Aye, I will.", "accept", "Thank you.");
+        assert!(tasks(game).contains("[assigned]"));
+        assert_eq!(
+            command(game, "/debug tasks").matches("Task #").count(),
+            1,
+            "one record throughout"
+        );
+    }
+
+    /// A task answer that is not valid now, is aimed at the wrong person, or
+    /// is not confident changes nothing: the line is only talk.
+    #[test]
+    fn a_task_answer_that_is_invalid_unsure_or_misaddressed_changes_nothing() {
+        let (game, _) = Game::new();
+        game.go_to_the_cottage();
+        let nothing = tasks(&game);
+
+        // No offer yet: nothing to accept, decline, deliver, report or quit.
+        for (text, answer) in [
+            ("Yes, I will.", "accept"),
+            ("No, I won't.", "decline"),
+            ("Róisín asks you to hold her letters.", "deliver"),
+            ("It's done.", "report_done"),
+            ("I give it up.", "abandon"),
+        ] {
+            hear_task(&game, ROISIN, text, answer, "Hm.");
+            assert_eq!(tasks(&game), nothing, "{answer} before any offer");
+        }
+        // Not confident: below the threshold is speech.
+        let (_, pending) = say_task(
+            &game,
+            ROISIN,
+            "Is there anything I can do for you?",
+            "request",
+            0.79,
+        );
+        game.resolve(&pending, json!({"dialogue": "Not that I know of."}));
+        assert_eq!(tasks(&game), nothing, "an unsure request is speech");
+        // Asked of someone who is not the giver.
+        hear_task(
+            &game,
+            MICHEAL,
+            "Is there anything I can do for you?",
+            "request",
+            "Not for me.",
+        );
+        assert_eq!(tasks(&game), nothing, "Mícheál has no errand to offer");
+        // An answer the engine does not know is no answer.
+        hear_task(&game, ROISIN, "Anything at all?", "marry_her", "No.");
+        assert_eq!(tasks(&game), nothing);
+
+        // With the task taken on, answers aimed at the wrong person, or that
+        // the state does not allow, move nothing.
+        take_on_the_errand(&game);
+        let assigned = tasks(&game);
+        for (who, text, answer) in [
+            (ROISIN, "Aye, I will.", "accept"),
+            (ROISIN, "Róisín asks you to hold her letters.", "deliver"),
+            (MICHEAL, "I told Peig, it's done.", "report_done"),
+            (MICHEAL, "I can't do it.", "abandon"),
+            (ROISIN, "Is there anything else?", "request"),
+        ] {
+            hear_task(&game, who, text, answer, "Hm.");
+            assert_eq!(tasks(&game), assigned, "{who}: {answer}");
+        }
+    }
+
+    /// A stopped turn commits nothing, including the task move it carried.
+    #[test]
+    fn a_stopped_turn_does_not_offer_the_task() {
+        let (game, _) = Game::new();
+        game.go_to_the_cottage();
+        let nothing = tasks(&game);
+        let (_, pending) = say_task(
+            &game,
+            ROISIN,
+            "Is there anything I can do for you?",
+            "request",
+            0.95,
+        );
+        assert!(stranger(&pending["input"]).contains(ASKING));
+        let stopped = game.op(json!({"op": "stop"}));
+        assert_eq!(stopped["terminalOutcome"], "cancelled", "{stopped}");
+        assert_eq!(tasks(&game), nothing, "the offer died with the turn");
+        let calm = hear(&game, ROISIN, "Good morning.", "And to you.");
+        assert!(
+            !stranger(&calm).contains(ASKING),
+            "she has not asked: {calm}"
+        );
     }
 }

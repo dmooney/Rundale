@@ -92,12 +92,7 @@ class FakeRunner:
         )
         self.cargo_tree_output = "limerick-mobile-ffi v0.1.0\n"
         # Cargo test filters (the argument naming the cases) whose run fails.
-        # Like the real tree: the cases of a proof whose issue is open fail.
-        self.failing_rust_filters: set[str] = {
-            test_filter
-            for _id, _name, test_filter, issue in verify_module.LIVING_WORLD_PROOFS
-            if issue is not None
-        }
+        self.failing_rust_filters: set[str] = set()
         self.simctl_output = SIMCTL_JSON
         self.xcresult_output = XCRESULT_JSON
         # Makes the exported recording exceed the evidence size bound.
@@ -1384,8 +1379,7 @@ class VerificationRunnerTests(unittest.TestCase):
             fake = FakeRunner()
             report = VerificationRun(root, command_runner=fake).run(6)
 
-            # Pending proofs fail, as on the real tree, and an explicit phase 6 blocks on them.
-            self.assertEqual(report["exit_code"], 1)
+            self.assertEqual(report["exit_code"], 0)
             by_id = {suite["id"]: suite for suite in report["suites"]}
             proofs = verify_module.LIVING_WORLD_PROOFS
             self.assertEqual(
@@ -1400,19 +1394,14 @@ class VerificationRunnerTests(unittest.TestCase):
                 ],
             )
             calls = self._living_world_calls(fake)
-            for identifier, _name, test_filter, issue in proofs:
+            for identifier, _name, test_filter in proofs:
                 suite = by_id[identifier]
-                self.assertEqual(
-                    suite["status"], "failed" if issue is not None else "passed", identifier
-                )
+                self.assertEqual(suite["status"], "passed", identifier)
+                self.assertTrue(suite["blocking"] is False and suite["required"], identifier)
                 self.assertEqual(suite["phase"], 6, identifier)
                 self.assertEqual(suite["kind"], "automated", identifier)
-                self.assertEqual(suite["details"]["pending"], issue is not None)
-                argv = calls[test_filter]
-                self.assertIn("--features", argv)
-                self.assertEqual(
-                    argv[argv.index("--features") + 1], verify_module.LIVING_WORLD_PENDING_FEATURE
-                )
+                self.assertEqual(suite["details"]["filter"], test_filter)
+                self.assertNotIn("--features", calls[test_filter])
             future = [suite for suite in report["suites"] if suite["kind"] == "future-phase"]
             self.assertEqual([suite["phase"] for suite in future], [5])
             self.assertFalse(future[0]["blocking"])
@@ -1420,75 +1409,20 @@ class VerificationRunnerTests(unittest.TestCase):
             # The earlier regression chain ran too, once.
             self.assertEqual(by_id["phase4-ios-simulator-tests"]["status"], "passed")
 
-    def test_a_pending_proof_that_passes_fails_until_it_is_marked_landed(self):
-        pending = {
-            identifier: issue
-            for identifier, _name, _filter, issue in verify_module.LIVING_WORLD_PROOFS
-            if issue is not None
-        }
-        self.assertTrue(pending, "the table has no pending proof to exercise")
+    def test_a_failing_living_world_proof_blocks_phase6_and_all(self):
         for phase in (6, None):
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 create_phase2_fixture(root)
                 fake = FakeRunner()
-                fake.failing_rust_filters = set()
+                fake.failing_rust_filters = {"tests::living_world::task"}
                 report = VerificationRun(root, command_runner=fake).run(phase)
 
                 by_id = {suite["id"]: suite for suite in report["suites"]}
-                for identifier, issue in pending.items():
-                    suite = by_id[identifier]
-                    self.assertEqual(suite["status"], "failed", (phase, identifier))
-                    self.assertTrue(suite["blocking"], (phase, identifier))
-                    self.assertTrue(suite["details"]["landed_but_marked_pending"])
-                    self.assertIn(f"#{issue} now passes", suite["reason"])
-                    self.assertIn("set its issue to None", suite["reason"])
+                self.assertEqual(by_id["living-world-task"]["status"], "failed", phase)
+                self.assertTrue(by_id["living-world-task"]["blocking"], phase)
+                self.assertEqual(by_id["living-world-memory"]["status"], "passed", phase)
                 self.assertEqual(report["exit_code"], 1, phase)
-
-    def test_explicit_phase6_blocks_on_a_pending_proof_that_fails(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            create_phase2_fixture(root)
-            fake = FakeRunner()
-            fake.failing_rust_filters = {"tests::living_world::task"}
-            report = VerificationRun(root, command_runner=fake).run(6)
-
-            by_id = {suite["id"]: suite for suite in report["suites"]}
-            self.assertEqual(by_id["living-world-task"]["status"], "failed")
-            self.assertTrue(by_id["living-world-task"]["blocking"])
-            self.assertEqual(by_id["living-world-memory"]["status"], "passed")
-            self.assertEqual(report["exit_code"], 1)
-
-    def test_all_reports_a_failing_pending_proof_without_blocking(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            create_phase2_fixture(root)
-            fake = FakeRunner()
-            fake.failing_rust_filters = {
-                "tests::living_world::task",
-            }
-            report = VerificationRun(root, command_runner=fake).run()
-
-            by_id = {suite["id"]: suite for suite in report["suites"]}
-            for identifier in ("living-world-task",):
-                self.assertEqual(by_id[identifier]["status"], "failed", identifier)
-                self.assertFalse(by_id[identifier]["blocking"], identifier)
-                self.assertTrue(by_id[identifier]["details"]["pending"], identifier)
-            self.assertEqual(by_id["living-world-movement"]["status"], "passed")
-            self.assertEqual(report["exit_code"], 0)
-
-    def test_all_blocks_on_a_landed_living_world_proof_that_fails(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            create_phase2_fixture(root)
-            fake = FakeRunner()
-            fake.failing_rust_filters = {"tests::living_world::movement"}
-            report = VerificationRun(root, command_runner=fake).run()
-
-            by_id = {suite["id"]: suite for suite in report["suites"]}
-            self.assertEqual(by_id["living-world-movement"]["status"], "failed")
-            self.assertTrue(by_id["living-world-movement"]["blocking"])
-            self.assertEqual(report["exit_code"], 1)
 
     def test_phase4_leaves_the_living_world_to_phase6(self):
         with tempfile.TemporaryDirectory() as directory:

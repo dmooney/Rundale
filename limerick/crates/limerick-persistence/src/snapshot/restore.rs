@@ -256,7 +256,14 @@ impl GameSnapshot {
         npc_manager.heal_introductions_from_conversation(&self.conversation_log);
         world.conversation_log = self.conversation_log;
         world.player_name = self.player_name;
+        // The authored task a save carries is its own; a save written before
+        // formats that stored it (7 and earlier) has none, so the world keeps
+        // the one it was loaded with from the mod.
+        let loaded_script = world.player_progress.script().cloned();
         world.player_progress = self.player_progress;
+        if let Some(script) = loaded_script {
+            world.player_progress.seed_script(script);
+        }
         world.active_session = self.active_session;
         // `content` is not restored: the world keeps the identity of the
         // content it was loaded from, and the next capture records that.

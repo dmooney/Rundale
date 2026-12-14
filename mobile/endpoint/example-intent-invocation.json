@@ -93,5 +93,6 @@
   "references": [],
   "role": "player_intent",
   "sessionID": "fixture-session",
-  "someoneElse": []
+  "someoneElse": [],
+  "tasks": []
 }

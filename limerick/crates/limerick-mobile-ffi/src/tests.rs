@@ -827,6 +827,7 @@ fn talk_decision(recipient: &str, p: f64) -> Value {
         "recipient": choice(recipient, p),
         "mentioned": {},
         "atmosphere": choice("none", 0.99),
+        "task": choice("none", 0.99),
     })
 }
 

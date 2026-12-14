@@ -286,6 +286,20 @@ impl ChatTranscriptLog {
                     },
                 );
             }
+            GameEvent::PlayerTaskTransitioned {
+                task, transition, ..
+            } => {
+                self.emit(
+                    ChatEventType::SystemMessage,
+                    &format!("{}: {}", transition.name(), task.description),
+                    ChatEventMeta {
+                        location_id: Some(task.location.0),
+                        npc_id: Some(task.assigned_by.0),
+                        npc_name: npc_name(task.assigned_by),
+                        request_id: None,
+                    },
+                );
+            }
             GameEvent::PlayerTaskProgressed { task, .. } => {
                 self.emit(
                     ChatEventType::SystemMessage,

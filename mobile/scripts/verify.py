@@ -88,52 +88,39 @@ CHAIN_PHASES = (4, 6)
 LAST_PHASE = 7
 LIVING_WORLD_PACKAGE = "limerick-mobile-ffi"
 PERSISTENCE_PACKAGE = "limerick-persistence"
-# Cargo feature that builds the proof cases whose proof issue has not landed.
-LIVING_WORLD_PENDING_FEATURE = "living-world-pending"
 # The living-world proofs (spec Milestone 6), each a filter over the cases in
-# `limerick-mobile-ffi/src/tests/living_world.rs`. `issue` is the proof issue
-# a pending case waits on, or None once it has landed. A landed case blocks
-# every run that includes Phase 6. A pending case fails until its issue
-# lands, so only an explicit `--phase 6` blocks on it; `--phase all` reports it
-# without blocking, so the recorded pass and the nightly gate stay usable. Set
-# `issue` to None in the PR that lands the proof; a pending proof that passes
-# fails the gate in every mode until you do.
-LIVING_WORLD_PROOFS: tuple[tuple[str, str, str, int | None], ...] = (
+# `limerick-mobile-ffi/src/tests/living_world.rs`. All five have landed, so
+# each blocks every run that includes Phase 6.
+LIVING_WORLD_PROOFS: tuple[tuple[str, str, str], ...] = (
     (
         "living-world-memory",
         "Memory proof: an NPC remembers what the player told it across save/resume",
         "tests::living_world::memory",
-        None,
     ),
     (
         "living-world-gossip-start",
         "Gossip proof: the fact starts with its source alone",
         "tests::living_world::gossip::the_fact_starts",
-        None,
     ),
     (
         "living-world-gossip-spread",
         "Gossip proof: the fact reaches Roisin from Micheal and never Peig",
         "tests::living_world::gossip::the_fact_reaches",
-        None,
     ),
     (
         "living-world-task",
-        "Task proof: Roisin's message to Peig is assigned, advanced and completed",
+        "Task proof: Roisin's message to Peig is offered, taken on, delivered and verified",
         "tests::living_world::task",
-        2308,
     ),
     (
         "living-world-weather",
         "Weather proof: heavy rain keeps Peig at the Letter Office",
         "tests::living_world::weather",
-        None,
     ),
     (
         "living-world-movement",
         "Scheduled-movement proof: Peig walks to the village at 07:00 and back at 09:00",
         "tests::living_world::movement",
-        None,
     ),
 )
 
@@ -3235,49 +3222,19 @@ class VerificationRun:
                 reason=reason,
             )
 
-    def _phase6(self, *, strict: bool) -> None:
-        """Living world: the five proofs through the C boundary, scripted at the Endpoint.
+    def _phase6(self) -> None:
+        """Living world: the five proofs through the C boundary, scripted at the Endpoint."""
 
-        `strict` (an explicit `--phase 6`) makes every proof block, including the
-        pending ones; otherwise only the landed proofs block.
-        """
-
-        for identifier, name, test_filter, issue in LIVING_WORLD_PROOFS:
-            pending = issue is not None
+        for identifier, name, test_filter in LIVING_WORLD_PROOFS:
             self._cargo_test(
                 identifier=identifier,
-                name=f"{name} (pending #{issue})" if pending else name,
+                name=name,
                 package=LIVING_WORLD_PACKAGE,
-                cargo_args=["--features", LIVING_WORLD_PENDING_FEATURE, test_filter],
+                cargo_args=[test_filter],
                 phase=6,
-                required=strict or not pending,
-                extra_details={"proof_issue": issue, "pending": pending, "filter": test_filter},
+                required=True,
+                extra_details={"filter": test_filter},
             )
-            if pending:
-                self._expire_landed_pending_proof(identifier, issue)
-
-    def _expire_landed_pending_proof(self, identifier: str, issue: int | None) -> None:
-        """Fail a pending proof that passes: it has landed, so mark it landed.
-
-        A pending proof may fail without blocking only until its issue lands.
-        Left in `LIVING_WORLD_PROOFS` with `issue` set, a passing proof would sit
-        as a quiet non-blocking pass and stop blocking regressions. The failure
-        blocks in every mode, so the PR that makes the proof pass is the PR that
-        sets its `issue` to None.
-        """
-
-        record = next((r for r in reversed(self.records) if r["id"] == identifier), None)
-        if record is None or record["status"] != PASSED:
-            return
-        record["required"] = True
-        self._change(
-            record,
-            FAILED,
-            f"pending proof for #{issue} now passes: set its issue to None in "
-            "LIVING_WORLD_PROOFS (mobile/scripts/verify.py) and drop its `pending` "
-            "module and feature gate so it blocks regressions",
-            {"landed_but_marked_pending": True},
-        )
 
     def _future(self, *, below: int = LAST_PHASE + 1) -> None:
         for phase in range(1, below):
@@ -3677,7 +3634,7 @@ class VerificationRun:
             self._phase3(reuse_native_setup=True)
             self._phase4()
             if phase is None or phase == 6:
-                self._phase6(strict=phase == 6)
+                self._phase6()
             if self.smoke:
                 self._smoke_simulator_tests()
             self._run_deferred_simulator_suites()

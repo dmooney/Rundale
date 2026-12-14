@@ -61,6 +61,10 @@ impl PlayerTaskSnapshot {
             limerick_types::TaskStatus::Assigned => "assigned",
             limerick_types::TaskStatus::InProgress => "in_progress",
             limerick_types::TaskStatus::Completed => "completed",
+            limerick_types::TaskStatus::Offered => "offered",
+            limerick_types::TaskStatus::Delivered => "delivered",
+            limerick_types::TaskStatus::Abandoned => "abandoned",
+            limerick_types::TaskStatus::Failed => "failed",
         }
     }
 }

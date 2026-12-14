@@ -37,8 +37,11 @@ with no retry, allows 1,024 output tokens and streams the `dialogue` field.
 Intent is a decision Endpoint (Limerick Endpoints ADR 014) answered by Jev
 (`jev-1.13.0`) on TypeSafe's own API. It does not stream. One call settles the
 action (move, talk, look, examine, interact or none), the destination, the
-phrase acted on, who a line is spoken to, who it mentions, and its atmospheric
-subject ([dynamic NPC context §4.6](../../docs/design/dynamic-npc-context.md)).
+phrase acted on, who a line is spoken to, who it mentions, its atmospheric
+subject, and the player's move in the task they have with someone present
+(`task`: none, request, accept, decline, deliver, report_done or abandon, with
+a `tasks` block in the input saying what the player has going with each person
+present; issue 2308) ([dynamic NPC context §4.6](../../docs/design/dynamic-npc-context.md)).
 The model only selects among options the engine offers, and the engine checks
 every answer against them (`limerick_core::intent_decision`).
 
