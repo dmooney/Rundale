@@ -11,9 +11,9 @@
     "definitions": "NODE_OPTIONS=--conditions=source tsx src/definitions.ts"
   },
   "dependencies": {
-    "@fastify/cors": "11.4.2",
-    "@fastify/multipart": "10.1.8",
-    "@fastify/rate-limit": "11.2.2",
+    "@fastify/cors": "11.4.3",
+    "@fastify/multipart": "10.1.10",
+    "@fastify/rate-limit": "11.3.0",
     "@limerick/auth": "workspace:*",
     "@limerick/database": "workspace:*",
     "@limerick/domain": "workspace:*",
@@ -22,12 +22,12 @@
     "@limerick/runtime": "workspace:*",
     "@limerick/schemas": "workspace:*",
     "drizzle-orm": "0.45.4",
-    "fastify": "5.12.8",
-    "firebase-admin": "^14.5.1",
+    "fastify": "5.12.10",
+    "firebase-admin": "^14.7.0",
     "pg": "8.23.1"
   },
   "devDependencies": {
     "@types/pg": "8.23.1",
-    "tsx": "4.23.15"
+    "tsx": "4.23.16"
   }
 }
