@@ -1,5 +1,5 @@
 {
-  "originHash" : "735eb5577c62503b1a30d634c8db5dae709296c91fe4cdeb554b1861f2166c22",
+  "originHash" : "13450b32c4d874355fd41dc7cfafb24ec4aca9c29bb3f2d1e707db64d904b139",
   "pins" : [
     {
       "identity" : "swift-argument-parser",
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/steipete/Swiftdansi.git",
       "state" : {
-        "revision" : "1ca1f6b367c5350f66713c6235f9207ff7e829c1",
-        "version" : "0.3.2"
+        "revision" : "b1848114622f92be6567ffedab23927ae7fed482",
+        "version" : "0.4.0"
       }
     }
   ],
